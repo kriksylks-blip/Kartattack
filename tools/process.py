@@ -18,7 +18,7 @@ os.makedirs(OUT, exist_ok=True)
 PICK = {
     'spr_pine1': 2, 'spr_pine2': 1, 'spr_oak': 2, 'spr_bush': 2, 'spr_rock': 1, 'spr_chalet': 2,
     'spr_stand': 1, 'spr_cow': 1, 'spr_balloon': 1, 'spr_arch': 2,
-    'tex_asphalt': 1, 'tex_grass': 1, 'tex_dirt': 1, 'tex_fence': 2,
+    'tex_asphalt': 1, 'tex_grass': 1, 'tex_dirt': 1,
     'pano_a': 1, 'pano_b': 1,
     'bar_wood': 1, 'bar_tyres': 1, 'bar_hay': 1,
 }
