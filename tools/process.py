@@ -20,7 +20,8 @@ PICK = {
     'spr_stand': 1, 'spr_cow': 1, 'spr_balloon': 1, 'spr_arch': 2,
     'tex_asphalt': 1, 'tex_grass': 1, 'tex_dirt': 1,
     'pano_a': 1, 'pano_b': 1,
-    'bar_wood': 1, 'bar_tyres': 1, 'bar_hay': 1,
+    'bar_wood': 1, 'bar_tyres': 2, 'bar_hay': 1,  # pneus 1 (vus de face) refusés le 30/11
+    'spr_castle': 2, 'spr_mill': 1, 'spr_chapel': 2, 'spr_sails': 1,
 }
 raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
 

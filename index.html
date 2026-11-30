@@ -33,6 +33,11 @@
   #results .me { color: #ffd84a; }
   #results p { text-align: center; font-size: 15px; margin: 14px 0 0; font-weight: normal; }
 
+  /* traits de vitesse pendant le turbo */
+  #speedlines { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+    background: repeating-conic-gradient(from var(--a, 0deg) at 50% 58%, rgba(255,255,255,.45) 0deg .3deg, transparent .3deg 9deg);
+    -webkit-mask: radial-gradient(ellipse 70% 65% at 50% 58%, transparent 68%, #000 100%);
+            mask: radial-gradient(ellipse 70% 65% at 50% 58%, transparent 68%, #000 100%); }
   /* ---- commandes tactiles (téléphone / tablette) ---- */
   body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
   #touch, #rotate { display: none; }
@@ -77,6 +82,7 @@
 <div class="hud" id="item">—</div>
 <div class="hud" id="speed">0 km/h</div>
 <canvas class="hud" id="minimap" width="190" height="190"></canvas>
+<div id="speedlines"></div>
 <div class="hud" id="center"></div>
 <div class="hud" id="help">
   <b>Commandes</b><br>
@@ -151,6 +157,7 @@ const TX = {
 const SPR = {
   pine1: [185, 420], pine2: [415, 420], oak: [382, 407], bush: [406, 275], rock: [386, 341],
   chalet: [442, 385], stand: [740, 512], cow: [402, 264], balloon: [228, 348], arch: [899, 512],
+  castle: [601, 420], mill: [190, 413], chapel: [209, 419], sails: [421, 420],
 };
 const sprTex = {};
 for (const k of Object.keys(SPR)) sprTex[k] = loadTex(`spr_${k}.png`, false);
@@ -268,7 +275,7 @@ for (const side of [-1, 1]) {
 // len = hauteur × largeur/hauteur de l'image, pour ne pas déformer le motif
 const BARS = {
   wood: { map: TX.barWood, h: 2.0, len: 2.0 * 545 / 256, cutout: true },
-  tyres: { map: TX.barTyres, h: 1.8, len: 1.8 * 459 / 256, cutout: true },
+  tyres: { map: TX.barTyres, h: 1.8, len: 1.8 * 463 / 256, cutout: true },   // pneus empilés à plat, vus de côté
   hay: { map: TX.barHay, h: 2.2, len: 2.2 * 605 / 256, cutout: true },
 };
 {
@@ -338,15 +345,17 @@ const taken = [];   // emprise des gros décors, pour ne pas les superposer
 const free = (x, z, r) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
 // place n décors du type k (taille h1-h2) entre les distances d1 et d2 du circuit
 function scatter(k, n, d1, d2, h1, h2, r, lowOnly = false, margin = 260) {
+  const out = [];
   for (let tries = 0, placed = 0; tries < n * 12 && placed < n; tries++) {
     const x = rnd(minX - margin, maxX + margin), z = rnd(minZ - margin, maxZ + margin);
     const t = trackNear(x, z);
     if (t.d < d1 || t.d > d2 || !free(x, z, r)) continue;
     if (lowOnly && P[t.i].y > 1.2) continue;          // à côté d'un talus, l'objet serait enterré
-    addSprite(k, x, -0.4, z, rnd(h1, h2));
+    out.push(addSprite(k, x, -0.4, z, rnd(h1, h2)));
     taken.push([x, z, r]);
     placed++;
   }
+  return out;
 }
 // tribunes le long de la ligne droite de départ
 for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
@@ -354,6 +363,16 @@ for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
   addSprite('stand', p.x, p.y - 0.4, p.z, 10);
   taken.push([p.x, p.z, 9]);
 }
+// repères (placés avant les arbres, qui s'écartent d'eux) : un château loin sur sa colline, une chapelle, deux moulins
+scatter('castle', 1, 170, 260, 62, 62, 45, false, 300);
+scatter('chapel', 1, 50, 110, 17, 17, 10);
+const mills = scatter('mill', 2, 55, 130, 22, 24, 10).map(m => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex.sails, alphaTest: 0.5, alphaToCoverage: true }));
+  const h = m.scale.y, span = h * 1.05;
+  s.scale.set(span, span, 1);
+  scene.add(s);
+  return { m, s, hub: h * 0.77, speed: rnd(0.6, 1.0) };
+});
 scatter('chalet', 6, 55, 150, 10, 13, 12);
 scatter('cow', 12, 40, 130, 3, 3.6, 4);
 scatter('rock', 22, 30, 90, 3, 6, 4, true);
@@ -392,6 +411,8 @@ function makeKartModel(color) {
   const wm = lambert(0x151515);
   for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) add(wheelGeo, wm, x, 0.42, z);
   add(new THREE.BoxGeometry(0.85, 0.7, 0.6), lambert(color), 0, 1.15, -0.35);
+  const pipeGeo = new THREE.CylinderGeometry(0.13, 0.16, 0.55, 8); pipeGeo.rotateX(Math.PI / 2);
+  for (const x of [-0.45, 0.45]) add(pipeGeo, lambert(0x9a9aa4), x, 0.62, -1.5);
   add(new THREE.SphereGeometry(0.45, 10, 8), lambert(0xf4f4f4), 0, 1.8, -0.3);
   add(new THREE.BoxGeometry(0.7, 0.18, 0.1), lambert(0x222244), 0, 1.82, 0.12);
   scene.add(group);
@@ -493,26 +514,53 @@ function clearItems() {
 }
 
 // ---------------------------------------------------------------- étincelles
-const sparkMats = {
-  white: new THREE.SpriteMaterial({ color: 0xfff0b0, blending: THREE.AdditiveBlending, depthWrite: false }),
-  blue: new THREE.SpriteMaterial({ color: 0x3aa0ff, blending: THREE.AdditiveBlending, depthWrite: false }),
-  orange: new THREE.SpriteMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false }),
-};
+// lueur ronde et douce (au lieu de carrés) pour les étincelles et les flammes du turbo
+const glowTex = canvasTex(64, 64, (g) => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.8)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+});
+const glow = (color) => new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false });
+const sparkMats = { white: glow(0xfff0b0), blue: glow(0x3aa0ff), orange: glow(0xff7a1a) };
+// particules : chacune a son matériau, pour changer de couleur, de taille et de transparence au cours de sa vie
 const sparks = [];
-for (let n = 0; n < 160; n++) { const s = new THREE.Sprite(sparkMats.white); s.visible = false; scene.add(s); sparks.push({ s, life: 0, vx: 0, vy: 0, vz: 0 }); }
+for (let n = 0; n < 420; n++) {
+  const s = new THREE.Sprite(glow(0xffffff)); s.visible = false; scene.add(s);
+  sparks.push({ s, life: 0, life0: 1, vx: 0, vy: 0, vz: 0, g: 0, s0: 1, s1: 1, cols: null });
+}
 let sparkI = 0;
-function spawnSpark(x, y, z, mat, size, vx, vy, vz, life) {
+const C3 = (hex) => new THREE.Color(hex);
+// palettes de flamme : cœur blanc -> couleur -> couleur sombre
+const FLAME = {
+  blue: [C3(0xffffff), C3(0x8fe0ff), C3(0x2a7dff), C3(0x1a2a90)],
+  orange: [C3(0xffffff), C3(0xffe066), C3(0xff8a1a), C3(0xb8200c)],
+  item: [C3(0xffffff), C3(0xfff3a0), C3(0xffa31a), C3(0xe0300a)],
+};
+function spawnParticle(x, y, z, o) {
   const p = sparks[sparkI++ % sparks.length];
-  p.s.material = mat; p.s.visible = true; p.s.position.set(x, y, z); p.s.scale.set(size, size, 1);
-  Object.assign(p, { life, vx, vy, vz });
+  p.s.visible = true; p.s.position.set(x, y, z);
+  Object.assign(p, { life: o.life, life0: o.life, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, g: o.g ?? 12,
+    s0: o.size, s1: o.size1 ?? o.size, cols: o.cols });
+  p.s.material.color.copy(o.cols[0]); p.s.material.opacity = 1; p.s.scale.set(o.size, o.size, 1);
+}
+// petite étincelle de dérapage (couleur fixe)
+function spawnSpark(x, y, z, mat, size, vx, vy, vz, life) {
+  const c = mat.color;
+  spawnParticle(x, y, z, { size, size1: size * 0.4, vx, vy, vz, life, cols: [C3(0xffffff), c, c, c] });
 }
 function updateSparks(dt) {
   for (const p of sparks) {
     if (p.life <= 0) continue;
     p.life -= dt;
+    if (p.life <= 0) { p.s.visible = false; continue; }
     p.s.position.x += p.vx * dt; p.s.position.y += p.vy * dt; p.s.position.z += p.vz * dt;
-    p.vy -= 12 * dt;
-    if (p.life <= 0) p.s.visible = false;
+    p.vy -= p.g * dt;
+    const t = 1 - p.life / p.life0;                       // 0 -> 1 au cours de la vie
+    const seg = Math.min(2.999, t * 3), i = Math.floor(seg);
+    p.s.material.color.copy(p.cols[i]).lerp(p.cols[i + 1], seg - i);
+    p.s.material.opacity = 0.85 * (t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5);
+    const sz = lerp(p.s0, p.s1, t);
+    p.s.scale.set(sz, sz, 1);
   }
 }
 
@@ -629,8 +677,21 @@ function updateKart(k, inp, dt) {
     }
   }
   if (k.boostT > 0) {
-    spawnSpark(k.x - fx * 1.6, k.y + 0.7, k.z - fz * 1.6, sparkMats.orange, 0.9 + Math.random() * 0.5,
-      -fx * 8, 1, -fz * 8, 0.18);
+    const cols = FLAME[k.boostKind] || FLAME.item;
+    const big = k.boostKind === 'blue' ? 0.8 : 1;       // le petit turbo bleu fait une flamme plus courte
+    for (const side of [-1, 1]) {
+      const px = k.x - fx * 1.75 + rx * side * 0.45, pz = k.z - fz * 1.75 + rz * side * 0.45, py = k.y + 0.62;
+      // cœur blanc collé au pot
+      spawnParticle(px, py, pz, { size: 0.42 * big, size1: 0.3, life: 0.05, g: 0, vx: vx, vz: vz, cols });
+      // flamme : suit le kart (85 % de sa vitesse) et file vers l'arrière, en grossissant
+      for (let j = 0; j < 3; j++) {
+        const back = j * 0.35, jit = () => (Math.random() - 0.5) * 1.2;
+        spawnParticle(px - fx * back, py, pz - fz * back, {
+          size: (0.38 + Math.random() * 0.12) * big, size1: (0.85 + Math.random() * 0.25) * big, life: (0.18 + Math.random() * 0.07) * big,
+          g: -3, vx: vx * 0.8 - fx * 14 + jit(), vy: 0.6 + Math.random(), vz: vz * 0.8 - fz * 14 + jit(), cols,
+        });
+      }
+    }
   }
 }
 
@@ -802,6 +863,7 @@ function showResults(rank) {
 
 // ---------------------------------------------------------------- caméra
 let camYaw = 0;
+const speedLines = document.getElementById('speedlines');
 function updateCamera(dt, snap = false) {
   const k = player;
   camYaw = snap ? k.heading : camYaw + angDiff(k.heading, camYaw) * (1 - Math.pow(0.004, dt));
@@ -809,7 +871,12 @@ function updateCamera(dt, snap = false) {
   const want = new THREE.Vector3(k.x - fx * 9, k.groundY + 4.2, k.z - fz * 9);
   if (snap) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.0004, dt));
   camera.lookAt(k.x + fx * 5, k.groundY + 1.6, k.z + fz * 5);
-  const fov = 65 + (k.boostT > 0 ? 9 : 0);
+  const fov = 65 + (k.boostT > 0 ? 7 : 0);
+  if (k.boostT > 0) {   // petite vibration de la caméra
+    camera.position.x += (Math.random() - 0.5) * 0.12; camera.position.y += (Math.random() - 0.5) * 0.08;
+  }
+  speedLines.style.opacity = k.boostT > 0 ? '1' : '0';
+  if (k.boostT > 0) speedLines.style.setProperty('--a', (Math.random() * 6).toFixed(2) + 'deg');
   camera.fov = lerp(camera.fov, fov, 1 - Math.pow(0.01, dt));
   camera.updateProjectionMatrix();
   // l'horizon du panorama reste à hauteur des yeux
@@ -898,6 +965,12 @@ function tick(now) {
 
   updateSparks(dt);
   for (const f of floaters) f.s.position.y = f.y + Math.sin(now / 1500 + f.ph) * 3;
+  // pales des moulins : sur le moyeu, un peu devant la tour (côté caméra), et qui tournent
+  for (const w of mills) {
+    const p = w.m.position, dx = camera.position.x - p.x, dz = camera.position.z - p.z, d = Math.hypot(dx, dz) || 1;
+    w.s.position.set(p.x + dx / d * 1.2, p.y + w.hub, p.z + dz / d * 1.2);
+    w.s.material.rotation = -now / 1000 * w.speed;
+  }
   updateCamera(dt);
   const rank = ranking();
   drawHud(rank);

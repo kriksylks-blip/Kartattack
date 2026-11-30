@@ -53,6 +53,13 @@ JOBS.push(
   { id: 'bar_tyres', ratio: '16:9', prompt: BARRIER('a racetrack tyre wall: black tyres stacked three high in neat columns, each column painted alternately bright red and white, chunky treads, glossy highlights.') },
   { id: 'bar_hay', ratio: '16:9', prompt: BARRIER('a row of big round golden straw hay bales lined up side by side touching each other, wrapped with thin red strings, a few loose straws.') },
 );
+// repères (30/11) : château, moulin (corps + pales séparées pour les faire tourner), chapelle
+JOBS.push(
+  { id: 'spr_castle', ratio: '16:9', prompt: SPRITE('a fairytale alpine stone castle with several round towers topped by pointed dark blue slate roofs, a big central keep, colourful flags on the towers, standing on top of a small green grassy hill with grey rocks, the bottom of the hill is flat.') },
+  { id: 'spr_mill', ratio: '9:16', prompt: SPRITE('a traditional windmill tower WITHOUT its sails: a tall tapered round body of white plaster with dark wooden beams, small windows, a little wooden door at the bottom, a dark wooden cap roof, a round wooden hub on the front near the top where the sails attach. NO sails, NO blades.') },
+  { id: 'spr_sails', ratio: '1:1', prompt: SPRITE('ONLY the four sails of a windmill, seen straight from the front: four long wooden lattice blades with white canvas, forming a big X, all four blades exactly the same length, the round wooden hub exactly at the center of the image, nothing else.') },
+  { id: 'spr_chapel', ratio: '9:16', prompt: SPRITE('a small white alpine chapel with a tall bell tower topped by a green copper onion dome and a small golden cross, a dark shingle roof, a round window and a wooden door.') },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {
