@@ -149,7 +149,7 @@ function loadTex(name, mirrored = true) {
 }
 const TX = {
   asphalt: loadTex('tex_asphalt.jpg'), grass: loadTex('tex_grass.jpg'),
-  dirt: loadTex('tex_dirt.jpg'),
+  dirt: loadTex('tex_dirt.jpg'), tunnel: loadTex('tex_tunnel.jpg'),
   barWood: loadTex('bar_wood.png'), barTyres: loadTex('bar_tyres.png'), barHay: loadTex('bar_hay.png'),
   pano: loadTex('pano.jpg', false),
 };
@@ -157,7 +157,7 @@ const TX = {
 const SPR = {
   pine1: [185, 420], pine2: [415, 420], oak: [382, 407], bush: [406, 275], rock: [386, 341],
   chalet: [442, 385], stand: [740, 512], cow: [402, 264], balloon: [228, 348], arch: [899, 512],
-  castle: [601, 420], mill: [190, 413], chapel: [209, 419], sails: [421, 420],
+  castle: [601, 420], mill: [190, 413], chapel: [209, 419], sails: [421, 420], portal: [1006, 512],
 };
 const sprTex = {};
 for (const k of Object.keys(SPR)) sprTex[k] = loadTex(`spr_${k}.png`, false);
@@ -195,6 +195,44 @@ for (let i = 0; i < N; i++) {
 }
 const ptAt = (i, lat, yOff) => new THREE.Vector3(
   P[i].x + S[i].x * lat, P[i].y + yOff, P[i].z + S[i].z * lat);
+
+// ---------------------------------------------------------------- tunnel : emplacement
+// façade (image Flow) : l'ouverture occupe openL..openR en largeur et openTop..bas en hauteur (mesuré par process.py)
+const PORTAL = { w: 1006, h: 512, openL: 0.1899, openR: 0.8111, openTop: 0.5469 };
+const TUNW = 2 * 28.6 / (PORTAL.openR - PORTAL.openL);           // largeur de la façade : ouverture = largeur de la piste + herbe
+const TUNH = TUNW * PORTAL.h / PORTAL.w;
+const TUN = (() => {
+  const turn = Array.from({ length: N }, (_, i) => Math.abs(angDiff(YAW[(i + 18) % N], YAW[(i - 18 + N) % N])) > 0.3);
+  // la colline du tunnel ne doit recouvrir aucune autre portion du circuit
+  const clear = (a, b) => {
+    for (let i = a; i < b; i += 4) for (let j = 0; j < N; j += 3) {
+      const di = Math.min(Math.abs(i - j), N - Math.abs(i - j));
+      if (di > 120 && Math.hypot(P[i].x - P[j].x, P[i].z - P[j].z) < TUNW / 2 + 30) return false;
+    }
+    return true;
+  };
+  let best = null;
+  for (let st = 0; st < N;) {
+    if (turn[st]) { st++; continue; }
+    let e = st; while (e < N && !turn[e]) e++;
+    const len = e - st;
+    if (st > 110 && e < N - 40 && len >= 50) {                    // pas sur la ligne de départ (tribunes, grille)
+      const L = Math.min(110, len - 10), a = st + Math.floor((len - L) / 2);
+      if ((!best || L > best.L) && clear(a, a + L)) best = { a, b: a + L, L };
+    }
+    st = e;
+  }
+  if (!best) for (let a = 120; a < N - 170 && !best; a += 20) if (clear(a, a + 90)) best = { a, b: a + 90, L: 90 };
+  return best;
+})();
+const inTunnel = (i) => TUN && i >= TUN.a && i < TUN.b;
+// assombrissement progressif à l'intérieur (1 = plein jour)
+const tunShade = (i) => {
+  if (!inTunnel(i)) return 1;
+  const d = Math.min(i - TUN.a, TUN.b - 1 - i);
+  return lerp(1, 0.42, Math.min(1, d / 12));
+};
+const shaded = (c, i) => { const f = tunShade(i); return f === 1 ? c : c.clone().multiplyScalar(f); };
 
 // distance parcourue le long du tracé (pour poser les textures)
 const D = [0];
@@ -256,12 +294,12 @@ const grassA = C(0x4fa83d), grassB = C(0x46993a), roadA = C(0x5a5a62), roadB = C
 const red = C(0xd8322a), white = C(0xf2f2f2), blue = C(0x2f5fd0), dirt = C(0x8a6a44), black = C(0x111111);
 
 const W1 = C(0xffffff), W2 = C(0xeeeeee);
-ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, () => W1, 0, N, { map: TX.grass, u: 14, v: 14 });
-ribbon(-CFG.roadHalf, CFG.roadHalf, 0, i => (Math.floor(i / 8) % 2 ? W1 : W2), 0, N, { map: TX.asphalt, u: 10, v: 10 });
+ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, i => shaded(W1, i), 0, N, { map: TX.grass, u: 14, v: 14 });
+ribbon(-CFG.roadHalf, CFG.roadHalf, 0, i => shaded(Math.floor(i / 8) % 2 ? W1 : W2, i), 0, N, { map: TX.asphalt, u: 10, v: 10 });
 const curbIn = CFG.roadHalf, curbOut = CFG.roadHalf + CFG.curbW;
-ribbon(-curbOut, -curbIn, 0.02, i => (Math.floor(i / 3) % 2 ? red : white));
-ribbon(curbIn, curbOut, 0.02, i => (Math.floor(i / 3) % 2 ? red : white));
-ribbon(-0.25, 0.25, 0.03, i => (i % 10 < 5 ? white : roadA));
+ribbon(-curbOut, -curbIn, 0.02, i => shaded(Math.floor(i / 3) % 2 ? red : white, i));
+ribbon(curbIn, curbOut, 0.02, i => shaded(Math.floor(i / 3) % 2 ? red : white, i));
+ribbon(-0.25, 0.25, 0.03, i => shaded(i % 10 < 5 ? white : roadA, i));
 // ligne de départ en damier
 for (let c = 0; c < 10; c++) {
   const la = -CFG.roadHalf + c * 2, lb = la + 2;
@@ -289,8 +327,59 @@ const BARS = {
     if (i < N && isTurn[i] === isTurn[start]) continue;
     const kind = isTurn[start] ? (turnNo++ % 2 ? 'hay' : 'tyres') : 'wood';
     const b = BARS[kind];
-    for (const side of [-1, 1]) wall(side * CFG.wallLat, -0.1, b.h, false, () => W1, b, start, i);
+    // pas de barrière dans le tunnel : la portion est coupée autour de lui
+    const parts = TUN ? [[start, Math.min(i, TUN.a)], [Math.max(start, TUN.b), i]] : [[start, i]];
+    for (const [s0, s1] of parts) if (s1 > s0)
+      for (const side of [-1, 1]) wall(side * CFG.wallLat, -0.1, b.h, false, () => W1, b, s0, s1);
     start = i;
+  }
+}
+// lueur ronde et douce (au lieu de carrés) pour les étincelles et les flammes du turbo
+const glowTex = canvasTex(64, 64, (g) => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.8)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+});
+const glow = (color) => new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false });
+// ---------------------------------------------------------------- tunnel : voûte, colline, façades, lampes
+if (TUN) {
+  const RX = TUNW * (PORTAL.openR - PORTAL.openL) / 2 * 1.04;   // un peu plus grand que l'ouverture : le bord se cache derrière la façade
+  const RY = TUNH * (1 - PORTAL.openTop) * 1.04;
+  // demi-ellipse extrudée le long du tracé
+  function vault(rx, ry, map, tileU, tileV, col) {
+    const M = 18, pos = [], cl = [], uv = [], tl = tileLen(tileU);
+    const arc = Math.PI * (rx + ry) / 2;                          // longueur approximative de l'arc
+    for (let i = TUN.a; i < TUN.b; i++) {
+      const j = i + 1;
+      for (let m = 0; m < M; m++) {
+        const t0 = Math.PI * m / M, t1 = Math.PI * (m + 1) / M;
+        const q = (k, t) => { const p = ptAt(k % N, Math.cos(t) * rx, Math.sin(t) * ry - 0.3); return [p.x, p.y, p.z]; };
+        const v = (t) => (t / Math.PI) * arc / tileV, u = (k) => D[k] / tl;
+        const quad = [[q(i, t0), u(i), v(t0)], [q(i, t1), u(i), v(t1)], [q(j, t0), u(j), v(t0)],
+                      [q(i, t1), u(i), v(t1)], [q(j, t1), u(j), v(t1)], [q(j, t0), u(j), v(t0)]];
+        const c = col(i);
+        for (const [pp, uu, vv] of quad) { pos.push(...pp); cl.push(c.r, c.g, c.b); uv.push(uu, vv); }
+      }
+    }
+    return meshFrom(pos, cl, uv, map);
+  }
+  vault(RX, RY, TX.tunnel, 7, 7, (i) => C(0xffffff).multiplyScalar(lerp(1, 0.55, Math.min(1, Math.min(i - TUN.a, TUN.b - 1 - i) / 12))));
+  // la colline au-dessus (herbe), juste sous le haut de la façade
+  vault(TUNW / 2 * 0.93, TUNH * 0.78, TX.groundGrass || TX.grass, 14, 14, () => C(0xd6e6b8));
+  // façades aux deux bouts, perpendiculaires à la piste
+  const pmat = new THREE.MeshLambertMaterial({ map: sprTex.portal, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide });
+  for (const i of [TUN.a, TUN.b]) {
+    const k = i % N, m = new THREE.Mesh(new THREE.PlaneGeometry(TUNW, TUNH), pmat);
+    m.position.set(P[k].x, P[k].y + TUNH / 2 - 0.4, P[k].z);
+    m.rotation.y = YAW[k];
+    scene.add(m);
+  }
+  // lampes chaudes le long des parois
+  const lampMat = glow(0xffc870);
+  const lampLat = RX * 0.86, lampY = RY * Math.sqrt(1 - 0.86 * 0.86) - 0.6;
+  for (let i = TUN.a + 8; i < TUN.b - 4; i += 12) for (const side of [-1, 1]) {
+    const p = ptAt(i, side * lampLat, lampY), l = new THREE.Sprite(lampMat);
+    l.position.copy(p); l.scale.set(2.2, 2.2, 1); scene.add(l);
   }
 }
 // sol : herbe répétée jusqu'à l'horizon, sans brouillard pour rejoindre la prairie du panorama
@@ -351,6 +440,7 @@ function scatter(k, n, d1, d2, h1, h2, r, lowOnly = false, margin = 260) {
     const t = trackNear(x, z);
     if (t.d < d1 || t.d > d2 || !free(x, z, r)) continue;
     if (lowOnly && P[t.i].y > 1.2) continue;          // à côté d'un talus, l'objet serait enterré
+    if (TUN && t.i >= TUN.a - 25 && t.i < TUN.b + 25 && t.d < TUNW / 2 + 12) continue;   // pas sur la colline du tunnel
     out.push(addSprite(k, x, -0.4, z, rnd(h1, h2)));
     taken.push([x, z, r]);
     placed++;
@@ -514,13 +604,6 @@ function clearItems() {
 }
 
 // ---------------------------------------------------------------- étincelles
-// lueur ronde et douce (au lieu de carrés) pour les étincelles et les flammes du turbo
-const glowTex = canvasTex(64, 64, (g) => {
-  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.8)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-});
-const glow = (color) => new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false });
 const sparkMats = { white: glow(0xfff0b0), blue: glow(0x3aa0ff), orange: glow(0xff7a1a) };
 // particules : chacune a son matériau, pour changer de couleur, de taille et de transparence au cours de sa vie
 const sparks = [];
@@ -899,8 +982,10 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, player, keys, onPress, get state() { return state; },
-  step(n) { for (let s = 0; s < n; s++) tick(last + 1000 / 60); last = Math.min(last, performance.now()); } };
+window.KART = { karts, player, keys, onPress, TUN, get state() { return state; },
+  // avance rapide sans dessiner (seule la dernière image est affichée)
+  step(n) { skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; last = Math.min(last, performance.now()); } };
+let skipRender = false;
 function tick(now) {
   const dt = clamp((now - last) / 1000, 0, 0.05); last = now;   // jamais négatif (horloge de test en avance)
   const inp = playerInput();
@@ -991,7 +1076,7 @@ function tick(now) {
     engGain.gain.setTargetAtTime(muted ? 0 : 0.035 + s * 0.0006, actx.currentTime, 0.1);
   }
 
-  renderer.render(scene, camera);
+  if (!skipRender) renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
 </script>

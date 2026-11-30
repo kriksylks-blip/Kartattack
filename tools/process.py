@@ -22,6 +22,7 @@ PICK = {
     'pano_a': 1, 'pano_b': 1,
     'bar_wood': 1, 'bar_tyres': 2, 'bar_hay': 1,  # pneus 1 (vus de face) refusés le 30/11
     'spr_castle': 2, 'spr_mill': 1, 'spr_chapel': 2, 'spr_sails': 1,
+    'spr_portal': 1, 'tex_tunnel': 2,
 }
 raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
 
@@ -68,9 +69,22 @@ for k in PICK:
         im.save(os.path.join(OUT, k + '.png'), optimize=True)
         meta[k] = {'w': im.width, 'h': im.height}
     elif k.startswith('spr_'):
-        im = unmagenta(raw(k), 512 if k in ('spr_stand', 'spr_arch') else 420)
+        im = unmagenta(raw(k), 512 if k in ('spr_stand', 'spr_arch', 'spr_portal') else 420)
         im.save(os.path.join(OUT, k + '.png'), optimize=True)
         meta[k] = {'w': im.width, 'h': im.height}
+        if k == 'spr_portal':
+            # ouverture du tunnel : zone transparente qui touche le bas, mesurée en fractions de l'image
+            al = np.asarray(im)[..., 3] < 128
+            h, w = al.shape
+            row = al[h - 3]                                   # juste au-dessus du bas
+            mid = w // 2
+            l = mid
+            while l > 0 and row[l - 1]: l -= 1
+            r = mid
+            while r < w - 1 and row[r + 1]: r += 1
+            t = h - 3
+            while t > 0 and al[t - 1, mid]: t -= 1
+            meta[k].update({'openL': round(l / w, 4), 'openR': round((r + 1) / w, 4), 'openTop': round(t / h, 4)})
     elif k.startswith('tex_'):
         im = raw(k)
         if k == 'tex_fence':

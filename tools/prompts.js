@@ -60,6 +60,11 @@ JOBS.push(
   { id: 'spr_sails', ratio: '1:1', prompt: SPRITE('ONLY the four sails of a windmill, seen straight from the front: four long wooden lattice blades with white canvas, forming a big X, all four blades exactly the same length, the round wooden hub exactly at the center of the image, nothing else.') },
   { id: 'spr_chapel', ratio: '9:16', prompt: SPRITE('a small white alpine chapel with a tall bell tower topped by a green copper onion dome and a small golden cross, a dark shingle roof, a round window and a wooden door.') },
 );
+// tunnel (30/11) : paroi intérieure qui se répète + façade d'entrée dont l'ouverture est en magenta (transparente)
+JOBS.push(
+  { id: 'tex_tunnel', ratio: '1:1', prompt: SIDE('the inside wall of an old mountain tunnel: rough grey and brown stone blocks of different sizes laid in mortar, a few small cracks and patches of moss, evenly lit.') },
+  { id: 'spr_portal', ratio: '16:9', prompt: `2D game asset, strictly front view, flat orthographic, no perspective: the stone entrance portal of a road tunnel dug into a grassy mountainside, a wide and low semi-elliptical arch made of big carved grey stone blocks with a keystone, grass, rocks and a few small pine trees on top of the portal, the portal is much WIDER than tall. The opening of the arch and everything around the portal is ${KEY}: the arch opening is completely empty and filled with ${KEY}, no road, no ground at the bottom.` + STYLE },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {
