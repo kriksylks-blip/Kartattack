@@ -143,7 +143,8 @@ function loadTex(name, mirrored = true) {
 }
 const TX = {
   asphalt: loadTex('tex_asphalt.jpg'), grass: loadTex('tex_grass.jpg'),
-  dirt: loadTex('tex_dirt.jpg'), fence: loadTex('tex_fence.jpg'),
+  dirt: loadTex('tex_dirt.jpg'),
+  barWood: loadTex('bar_wood.png'), barTyres: loadTex('bar_tyres.png'), barHay: loadTex('bar_hay.png'),
   pano: loadTex('pano.jpg', false),
 };
 // taille des décors (pixels) pour garder leurs proportions
@@ -212,10 +213,10 @@ function ribbon(latA, latB, yOff, colorAt, i0 = 0, i1 = N, tex = null) {
 }
 // paroi verticale le long du tracé, entre deux hauteurs
 // tex = { map, len: longueur d'un motif, h: hauteur d'un motif (null = toute la paroi), world: v selon l'altitude }
-function wall(lat, yBot, yTop, absBottom, colorAt, tex = null) {
+function wall(lat, yBot, yTop, absBottom, colorAt, tex = null, i0 = 0, i1 = N) {
   const pos = [], col = [], uv = [];
   const tl = tex ? tileLen(tex.len) : 1;
-  for (let i = 0; i < N; i++) {
+  for (let i = i0; i < i1; i++) {
     const j = (i + 1) % N;
     const pi = ptAt(i, lat, 0), pj = ptAt(j, lat, 0);
     const bi = absBottom ? yBot : pi.y + yBot, bj = absBottom ? yBot : pj.y + yBot;
@@ -228,15 +229,16 @@ function wall(lat, yBot, yTop, absBottom, colorAt, tex = null) {
     const c = colorAt(i);
     quad.forEach((q, n) => { pos.push(...q); col.push(c.r, c.g, c.b); uv.push(...uvs[n]); });
   }
-  return meshFrom(pos, col, uv, tex && tex.map);
+  return meshFrom(pos, col, uv, tex && tex.map, tex && tex.cutout);
 }
-function meshFrom(pos, col, uv, map) {
+function meshFrom(pos, col, uv, map, cutout = false) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: map || null }));
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: map || null,
+    alphaTest: cutout ? 0.5 : 0 }));   // cutout : les trous de l'image laissent voir le décor
   scene.add(m);
   return m;
 }
@@ -258,8 +260,29 @@ for (let c = 0; c < 10; c++) {
 }
 // barrières + talus
 for (const side of [-1, 1]) {
-  wall(side * CFG.wallLat, -0.1, 1.9, false, () => W1, { map: TX.fence, len: 3.6 });
   wall(side * CFG.grassHalf, -3, -0.06, true, () => W1, { map: TX.dirt, len: 6, h: 6, world: true });
+}
+// barrières : clôture en bois dans les lignes droites, pneus ou foin (en alternance) dans les virages
+// len = hauteur × largeur/hauteur de l'image, pour ne pas déformer le motif
+const BARS = {
+  wood: { map: TX.barWood, h: 2.0, len: 2.0 * 545 / 256, cutout: true },
+  tyres: { map: TX.barTyres, h: 1.8, len: 1.8 * 459 / 256, cutout: true },
+  hay: { map: TX.barHay, h: 2.2, len: 2.2 * 605 / 256, cutout: true },
+};
+{
+  const turnRaw = Array.from({ length: N }, (_, i) => Math.abs(angDiff(YAW[(i + 18) % N], YAW[(i - 18 + N) % N])) > 0.3);
+  // lissage : une portion trop courte prend le type de ses voisines
+  const isTurn = turnRaw.map((_, i) => {
+    let c = 0; for (let o = -20; o <= 20; o++) c += turnRaw[(i + o + N) % N] ? 1 : 0; return c > 20;
+  });
+  let start = 0, turnNo = 0;
+  for (let i = 1; i <= N; i++) {
+    if (i < N && isTurn[i] === isTurn[start]) continue;
+    const kind = isTurn[start] ? (turnNo++ % 2 ? 'hay' : 'tyres') : 'wood';
+    const b = BARS[kind];
+    for (const side of [-1, 1]) wall(side * CFG.wallLat, -0.1, b.h, false, () => W1, b, start, i);
+    start = i;
+  }
 }
 // sol : herbe répétée jusqu'à l'horizon, sans brouillard pour rejoindre la prairie du panorama
 TX.groundGrass = loadTex('tex_grass.jpg');

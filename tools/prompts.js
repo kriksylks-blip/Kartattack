@@ -42,6 +42,17 @@ const JOBS = [
   { id: 'spr_balloon', ratio: '9:16', prompt: SPRITE('one hot air balloon with bright red, yellow and blue vertical stripes and a small wicker basket.') },
   { id: 'spr_arch', ratio: '16:9', prompt: SPRITE('a wide racing start and finish arch: two wooden pillars wrapped with flags supporting a big horizontal banner with a black and white checkered pattern, the opening between the pillars is wide and empty.') },
 ];
+// barrières v2 (30/11 : la 1re jugée moche et monotone) : bois dans les lignes droites, pneus ou foin dans les virages.
+// Fond magenta = trous (on voit le décor à travers). La barrière doit occuper toute la hauteur et se répéter en largeur.
+const BARRIER = d => `Seamless horizontally tileable 2D game asset for a cartoon kart racing game, seen STRICTLY from the side, `
+  + `flat orthographic side view, no perspective: ${d} It runs across the ENTIRE image width from the left edge to the right edge `
+  + `and fills the whole image height from top to bottom, both side edges cut the object so it tiles seamlessly. `
+  + `Every gap and the background is ${KEY}, no ground, no sky, no shadow.` + STYLE;
+JOBS.push(
+  { id: 'bar_wood', ratio: '16:9', prompt: BARRIER('a rustic alpine wooden fence: two thick horizontal rails of natural honey-brown wood, sturdy round wooden posts at regular intervals with rounded tops, wood grain and knots, small wildflowers and grass tufts along the bottom edge, big gaps between the rails.') },
+  { id: 'bar_tyres', ratio: '16:9', prompt: BARRIER('a racetrack tyre wall: black tyres stacked three high in neat columns, each column painted alternately bright red and white, chunky treads, glossy highlights.') },
+  { id: 'bar_hay', ratio: '16:9', prompt: BARRIER('a row of big round golden straw hay bales lined up side by side touching each other, wrapped with thin red strings, a few loose straws.') },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

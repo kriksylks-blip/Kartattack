@@ -20,11 +20,12 @@ PICK = {
     'spr_stand': 1, 'spr_cow': 1, 'spr_balloon': 1, 'spr_arch': 2,
     'tex_asphalt': 1, 'tex_grass': 1, 'tex_dirt': 1, 'tex_fence': 2,
     'pano_a': 1, 'pano_b': 1,
+    'bar_wood': 1, 'bar_tyres': 1, 'bar_hay': 1,
 }
 raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
 
 
-def unmagenta(im, max_h=420):
+def unmagenta(im, max_h=420, full_width=False):
     a = np.asarray(im).astype(np.float32)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     # « magentitude » : rouge et bleu forts, vert faible
@@ -40,7 +41,8 @@ def unmagenta(im, max_h=420):
     rgba = np.dstack([np.clip(a, 0, 255), al * 255]).astype(np.uint8)
     out = Image.fromarray(rgba, 'RGBA')
     ys, xs = np.where(al > 0.05)
-    out = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    # barrières : toute la largeur est gardée (elles se répètent), seules les lignes vides du haut et du bas partent
+    out = out.crop((0 if full_width else xs.min(), ys.min(), out.width if full_width else xs.max() + 1, ys.max() + 1))
     if out.height > max_h:
         out = out.resize((round(out.width * max_h / out.height), max_h), Image.LANCZOS)
     return out
@@ -60,7 +62,11 @@ def ground_row(im):
 
 meta = {}
 for k in PICK:
-    if k.startswith('spr_'):
+    if k.startswith('bar_'):
+        im = unmagenta(raw(k), 256, full_width=True)
+        im.save(os.path.join(OUT, k + '.png'), optimize=True)
+        meta[k] = {'w': im.width, 'h': im.height}
+    elif k.startswith('spr_'):
         im = unmagenta(raw(k), 512 if k in ('spr_stand', 'spr_arch') else 420)
         im.save(os.path.join(OUT, k + '.png'), optimize=True)
         meta[k] = {'w': im.width, 'h': im.height}
