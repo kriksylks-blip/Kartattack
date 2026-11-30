@@ -1,0 +1,54 @@
+// Prompts Google Flow (Nano Banana, mode Image) du circuit 1 « Vallée des Pins ».
+// Style B choisi le 30/11/2026 : dessin animé 2D moderne (proche du style J de Curiosity), sans personnage.
+// Chaque tâche : id (fichier brut assets/raw/<id>.jpg), ratio Flow, prompt.
+// node tools/prompts.js  -> assets/raw/jobs.json
+const STYLE = ' Modern 2D animated-film style, flat vector colour shapes with soft cel shading and subtle gradients, '
+  + 'cozy and warm, rich deep saturated colours, crisp clean edges, sunny summer afternoon light. '
+  + 'No text, no letters, no numbers, no logos, no characters, no people.';
+const KEY = 'plain flat solid pure MAGENTA color (#FF00FF)';
+// texture qui se répète, vue de dessus
+const TEX = d => `Seamless tileable game texture seen from directly above, flat orthographic top-down view, no perspective, `
+  + `the pattern fills the WHOLE square image edge to edge, evenly lit, no shadows, no vignette, no border, uniform density everywhere: ${d}` + STYLE;
+// texture qui se répète, vue de côté (murs)
+const SIDE = d => `Seamless horizontally tileable game texture seen strictly from the side, flat orthographic view, no perspective, `
+  + `fills the WHOLE image edge to edge, evenly lit, no border: ${d}` + STYLE;
+// décor détouré sur fond magenta (les arbres sont verts : jamais de fond vert)
+const SPRITE = d => `Single 2D video game scenery sprite for a cartoon kart racing game, seen from the front at eye level, `
+  + `whole object visible and centered with empty space around it, standing on nothing: ${d} `
+  + `Background: ${KEY} only, no ground, no shadow on the ground, no grass under it.` + STYLE;
+// panorama lointain : l'horizon toujours à la même hauteur pour pouvoir raccorder les deux images
+const PANO = d => `Very wide panoramic background for a kart racing game, distant scenery only, `
+  + `the horizon line (where the far meadow meets the foot of the hills) is perfectly flat and level at exactly 75% of the image height, `
+  + `the bottom 25% is a plain flat green meadow with no objects, no trees in the foreground: ${d}` + STYLE;
+
+const JOBS = [
+  // textures (1:1)
+  { id: 'tex_asphalt', ratio: '1:1', prompt: TEX('dark blue-grey asphalt road surface with fine small speckles of lighter and darker grit and a few tiny cracks, no road markings, no lines.') },
+  { id: 'tex_grass', ratio: '1:1', prompt: TEX('lush bright green meadow grass with small tufts, tiny clover leaves and a very few small white and yellow flowers, scattered evenly.') },
+  { id: 'tex_dirt', ratio: '1:1', prompt: TEX('warm brown packed earth with small pebbles, little stones and a few thin roots, scattered evenly.') },
+  { id: 'tex_fence', ratio: '16:9', prompt: SIDE('a racetrack safety barrier made of thick horizontal wooden planks painted in alternating blue and white blocks, wooden posts at regular intervals, the barrier fills the image from top to bottom.') },
+  // panoramas (16:9)
+  { id: 'pano_a', ratio: '16:9', prompt: PANO('a sunny alpine valley: distant snow-capped mountain peaks, layered blue-green hills covered with dark pine forests, a small waterfall, a deep blue sky with big soft white cumulus clouds.') },
+  { id: 'pano_b', ratio: '16:9', prompt: PANO('a sunny alpine valley: a wide distant mountain range with snowy summits, rolling hills with pine forests, a tiny wooden chalet village far away, a deep blue sky with big soft white cumulus clouds.') },
+  // décors (1:1)
+  { id: 'spr_pine1', ratio: '1:1', prompt: SPRITE('one tall slim dark green fir tree with layered drooping branches and a short brown trunk.') },
+  { id: 'spr_pine2', ratio: '1:1', prompt: SPRITE('one wide bushy pine tree with rounded layered branches in two shades of green and a short brown trunk.') },
+  { id: 'spr_oak', ratio: '1:1', prompt: SPRITE('one round leafy deciduous tree with a big fluffy bright green crown and a thick brown trunk.') },
+  { id: 'spr_bush', ratio: '1:1', prompt: SPRITE('one low round green bush with a few small pink flowers.') },
+  { id: 'spr_rock', ratio: '1:1', prompt: SPRITE('one big grey boulder with soft moss on top.') },
+  { id: 'spr_chalet', ratio: '1:1', prompt: SPRITE('one small cute alpine wooden chalet with a steep roof, flower boxes under the windows and a stone chimney, seen from the front.') },
+  { id: 'spr_stand', ratio: '16:9', prompt: SPRITE('a small open-air wooden grandstand with three rows of empty benches under a red and white striped canopy, seen from the front, colourful pennant flags on top.') },
+  { id: 'spr_cow', ratio: '1:1', prompt: SPRITE('one cute cartoon alpine cow standing in profile, white with brown patches, a big bell on its collar.') },
+  { id: 'spr_balloon', ratio: '9:16', prompt: SPRITE('one hot air balloon with bright red, yellow and blue vertical stripes and a small wicker basket.') },
+  { id: 'spr_arch', ratio: '16:9', prompt: SPRITE('a wide racing start and finish arch: two wooden pillars wrapped with flags supporting a big horizontal banner with a black and white checkered pattern, the opening between the pillars is wide and empty.') },
+];
+if (typeof module !== 'undefined') {
+  const fs = require('fs'), path = require('path');
+  if (require.main === module) {
+    const out = path.join(__dirname, '..', 'assets', 'raw', 'jobs.json');
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, JSON.stringify(JOBS, null, 1));
+    console.log(JOBS.length, 'tâches ->', out);
+  }
+  module.exports = { JOBS };
+}

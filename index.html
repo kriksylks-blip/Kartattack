@@ -115,15 +115,44 @@ const CFG = {
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
-function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
+function angDiff(a, b) {
+  const d = a - b;
+  if (!Number.isFinite(d)) return 0;
+  return d - 2 * Math.PI * Math.round(d / (2 * Math.PI));   // ramené entre -π et π, sans boucle
+}
 
 // ---------------------------------------------------------------- rendu
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
 const scene = new THREE.Scene();
-const SKY = 0x8ec9ff;
+const SKY = 0x326a99, HAZE = 0xa9cde8;
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 160, 720);
+scene.fog = new THREE.Fog(HAZE, 420, 1700);
+
+// ---------------------------------------------------------------- images (générées dans Flow, préparées par tools/process.py)
+const loading = new THREE.LoadingManager();
+const texLoader = new THREE.TextureLoader(loading);
+let assetsReady = false;
+loading.onLoad = () => { assetsReady = true; restart(); };
+function loadTex(name, mirrored = true) {
+  const t = texLoader.load(`assets/img/${name}`);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (mirrored) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;   // répétition en miroir : aucune couture
+  t.anisotropy = 8;
+  return t;
+}
+const TX = {
+  asphalt: loadTex('tex_asphalt.jpg'), grass: loadTex('tex_grass.jpg'),
+  dirt: loadTex('tex_dirt.jpg'), fence: loadTex('tex_fence.jpg'),
+  pano: loadTex('pano.jpg', false),
+};
+// taille des décors (pixels) pour garder leurs proportions
+const SPR = {
+  pine1: [185, 420], pine2: [415, 420], oak: [382, 407], bush: [406, 275], rock: [386, 341],
+  chalet: [442, 385], stand: [740, 512], cow: [402, 264], balloon: [228, 348], arch: [899, 512],
+};
+const sprTex = {};
+for (const k of Object.keys(SPR)) sprTex[k] = loadTex(`spr_${k}.png`, false);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 4000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4d6b3a, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -157,38 +186,57 @@ for (let i = 0; i < N; i++) {
 const ptAt = (i, lat, yOff) => new THREE.Vector3(
   P[i].x + S[i].x * lat, P[i].y + yOff, P[i].z + S[i].z * lat);
 
-// bande de géométrie le long du tracé (une couleur par segment)
-function ribbon(latA, latB, yOff, colorAt, i0 = 0, i1 = N) {
-  const pos = [], col = [];
+// distance parcourue le long du tracé (pour poser les textures)
+const D = [0];
+for (let i = 1; i <= N; i++) D.push(D[i - 1] + P[i % N].distanceTo(P[i - 1]));
+const LEN = D[N];
+// longueur d'un motif arrondie pour que la texture retombe juste à la fin du tour
+const tileLen = (want) => LEN / Math.max(1, Math.round(LEN / want));
+
+// bande de géométrie le long du tracé (une couleur par segment, texture optionnelle)
+// tex = { map, u: largeur d'un motif en travers, v: longueur d'un motif le long }
+function ribbon(latA, latB, yOff, colorAt, i0 = 0, i1 = N, tex = null) {
+  const pos = [], col = [], uv = [];
+  const tl = tex ? tileLen(tex.v) : 1;
   for (let i = i0; i < i1; i++) {
     const j = (i + 1) % N;
     const a0 = ptAt(i, latA, yOff), a1 = ptAt(i, latB, yOff);
     const b0 = ptAt(j, latA, yOff), b1 = ptAt(j, latB, yOff);
     const c = colorAt(i);
-    for (const v of [a0, a1, b0, a1, b1, b0]) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+    const vi = D[i] / tl, vj = D[i + 1] / tl;
+    const uA = tex ? latA / tex.u : 0, uB = tex ? latB / tex.u : 1;
+    const uvs = [[uA, vi], [uB, vi], [uA, vj], [uB, vi], [uB, vj], [uA, vj]];
+    [a0, a1, b0, a1, b1, b0].forEach((v, n) => { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); uv.push(...uvs[n]); });
   }
-  return meshFrom(pos, col);
+  return meshFrom(pos, col, uv, tex && tex.map);
 }
 // paroi verticale le long du tracé, entre deux hauteurs
-function wall(lat, yBot, yTop, absBottom, colorAt) {
-  const pos = [], col = [];
+// tex = { map, len: longueur d'un motif, h: hauteur d'un motif (null = toute la paroi), world: v selon l'altitude }
+function wall(lat, yBot, yTop, absBottom, colorAt, tex = null) {
+  const pos = [], col = [], uv = [];
+  const tl = tex ? tileLen(tex.len) : 1;
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N;
     const pi = ptAt(i, lat, 0), pj = ptAt(j, lat, 0);
     const bi = absBottom ? yBot : pi.y + yBot, bj = absBottom ? yBot : pj.y + yBot;
-    const quad = [[pi.x, bi, pi.z], [pi.x, pi.y + yTop, pi.z], [pj.x, bj, pj.z],
-                  [pi.x, pi.y + yTop, pi.z], [pj.x, pj.y + yTop, pj.z], [pj.x, bj, pj.z]];
+    const ti = pi.y + yTop, tj = pj.y + yTop;
+    const quad = [[pi.x, bi, pi.z], [pi.x, ti, pi.z], [pj.x, bj, pj.z],
+                  [pi.x, ti, pi.z], [pj.x, tj, pj.z], [pj.x, bj, pj.z]];
+    const ui = D[i] / tl, uj = D[i + 1] / tl;
+    const V = (y, top) => (tex && tex.world ? y / tex.h : (top ? 1 : 0));
+    const uvs = [[ui, V(bi, 0)], [ui, V(ti, 1)], [uj, V(bj, 0)], [ui, V(ti, 1)], [uj, V(tj, 1)], [uj, V(bj, 0)]];
     const c = colorAt(i);
-    for (const q of quad) { pos.push(...q); col.push(c.r, c.g, c.b); }
+    quad.forEach((q, n) => { pos.push(...q); col.push(c.r, c.g, c.b); uv.push(...uvs[n]); });
   }
-  return meshFrom(pos, col);
+  return meshFrom(pos, col, uv, tex && tex.map);
 }
-function meshFrom(pos, col) {
+function meshFrom(pos, col, uv, map) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: map || null }));
   scene.add(m);
   return m;
 }
@@ -196,8 +244,9 @@ const C = (hex) => new THREE.Color(hex);
 const grassA = C(0x4fa83d), grassB = C(0x46993a), roadA = C(0x5a5a62), roadB = C(0x535359);
 const red = C(0xd8322a), white = C(0xf2f2f2), blue = C(0x2f5fd0), dirt = C(0x8a6a44), black = C(0x111111);
 
-ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, i => (Math.floor(i / 10) % 2 ? grassA : grassB));
-ribbon(-CFG.roadHalf, CFG.roadHalf, 0, i => (Math.floor(i / 8) % 2 ? roadA : roadB));
+const W1 = C(0xffffff), W2 = C(0xeeeeee);
+ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, () => W1, 0, N, { map: TX.grass, u: 14, v: 14 });
+ribbon(-CFG.roadHalf, CFG.roadHalf, 0, i => (Math.floor(i / 8) % 2 ? W1 : W2), 0, N, { map: TX.asphalt, u: 10, v: 10 });
 const curbIn = CFG.roadHalf, curbOut = CFG.roadHalf + CFG.curbW;
 ribbon(-curbOut, -curbIn, 0.02, i => (Math.floor(i / 3) % 2 ? red : white));
 ribbon(curbIn, curbOut, 0.02, i => (Math.floor(i / 3) % 2 ? red : white));
@@ -209,12 +258,14 @@ for (let c = 0; c < 10; c++) {
 }
 // barrières + talus
 for (const side of [-1, 1]) {
-  wall(side * CFG.wallLat, -0.1, 1.6, false, i => (Math.floor(i / 4) % 2 ? blue : white));
-  wall(side * CFG.grassHalf, -3, -0.06, true, () => dirt);
+  wall(side * CFG.wallLat, -0.1, 1.9, false, () => W1, { map: TX.fence, len: 3.6 });
+  wall(side * CFG.grassHalf, -3, -0.06, true, () => W1, { map: TX.dirt, len: 6, h: 6, world: true });
 }
-// sol
+// sol : herbe répétée jusqu'à l'horizon, sans brouillard pour rejoindre la prairie du panorama
+TX.groundGrass = loadTex('tex_grass.jpg');
+TX.groundGrass.repeat.set(8000 / 14, 8000 / 14);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000),
-  new THREE.MeshLambertMaterial({ color: 0x5aa548 }));
+  new THREE.MeshLambertMaterial({ map: TX.groundGrass, color: 0xd6e6b8, fog: false }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.4;
 scene.add(ground);
@@ -227,54 +278,78 @@ function canvasTex(w, h, draw) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
-// panorama de montagnes (sera remplacé par une image Flow)
-const mountTex = canvasTex(2048, 512, (g, w, h) => {
-  const layers = [
-    { col: '#8aa6d8', base: 300, amp: 120, f: [3, 7, 13], seed: 1 },
-    { col: '#6f8fc4', base: 360, amp: 90, f: [4, 9, 17], seed: 2 },
-    { col: '#3f7a4a', base: 430, amp: 45, f: [5, 11, 23], seed: 3 },
-  ];
-  for (const L of layers) {
-    g.fillStyle = L.col; g.beginPath(); g.moveTo(0, h);
-    for (let x = 0; x <= w; x += 4) {
-      const a = (x / w) * Math.PI * 2;
-      const y = L.base - L.amp * (0.55 * Math.sin(a * L.f[0] + L.seed) + 0.3 * Math.sin(a * L.f[1] + L.seed * 2)
-        + 0.15 * Math.sin(a * L.f[2] + L.seed * 3));
-      g.lineTo(x, y);
-    }
-    g.lineTo(w, h); g.fill();
-  }
-  // sommets enneigés
-  g.globalCompositeOperation = 'source-atop';
-});
-mountTex.wrapS = THREE.RepeatWrapping; mountTex.repeat.x = 3;
-const mountains = new THREE.Mesh(new THREE.CylinderGeometry(1800, 1800, 900, 64, 1, true),
-  new THREE.MeshBasicMaterial({ map: mountTex, side: THREE.BackSide, transparent: true, fog: false, depthWrite: false }));
-mountains.position.y = 300;
+// panorama 360° : deux images Flow raccordées, sur un cylindre qui suit la caméra
+// PANO_REP : nombre de fois où le panorama fait le tour (plus il est grand, plus les montagnes sont basses)
+const PANO_ASPECT = 2352 / 768, PANO_HORIZON = 0.67, PANO_R = 1800, PANO_REP = 3;
+const PANO_H = 2 * Math.PI * PANO_R / PANO_ASPECT / PANO_REP;
+TX.pano.wrapS = THREE.RepeatWrapping; TX.pano.repeat.x = -PANO_REP;   // négatif : vu de l'intérieur, on remet l'image à l'endroit
+const mountains = new THREE.Mesh(new THREE.CylinderGeometry(PANO_R, PANO_R, PANO_H, 96, 1, true),
+  new THREE.MeshBasicMaterial({ map: TX.pano, side: THREE.BackSide, fog: false, depthWrite: false }));
 mountains.renderOrder = -1;
 scene.add(mountains);
 
-const treeTex = canvasTex(128, 192, (g) => {
-  g.fillStyle = '#6b4423'; g.fillRect(56, 140, 16, 52);
-  const greens = ['#1f6e2c', '#278a37', '#33a344'];
-  [[150, 64], [110, 52], [72, 40]].forEach(([y, r], k) => {
-    g.fillStyle = greens[k]; g.beginPath(); g.moveTo(64 - r, y); g.lineTo(64 + r, y); g.lineTo(64, y - 70); g.fill();
-  });
-});
-const treeMat = new THREE.SpriteMaterial({ map: treeTex, alphaTest: 0.5 });
+// décors en sprites (toujours face à la caméra, posés par le bas)
+const sprMat = {};
+for (const k in SPR) sprMat[k] = new THREE.SpriteMaterial({ map: sprTex[k], alphaTest: 0.5 });
+function addSprite(k, x, y, z, h) {
+  const [w, hh] = SPR[k];
+  const s = new THREE.Sprite(sprMat[k]);
+  s.center.set(0.5, 0.02);
+  s.scale.set(h * w / hh, h, 1);
+  s.position.set(x, y, z);
+  scene.add(s);
+  return s;
+}
+function trackNear(x, z) {
+  let bd = Infinity, bi = 0;
+  for (let i = 0; i < N; i += 2) { const dx = x - P[i].x, dz = z - P[i].z, d = dx * dx + dz * dz; if (d < bd) { bd = d; bi = i; } }
+  return { d: Math.sqrt(bd), i: bi };
+}
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
 for (const p of P) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
-for (let n = 0, placed = 0; n < 900 && placed < 260; n++) {
-  const x = lerp(minX - 220, maxX + 220, Math.random()), z = lerp(minZ - 220, maxZ + 220, Math.random());
-  let ok = true;
-  for (let i = 0; i < N; i += 3) { const dx = x - P[i].x, dz = z - P[i].z; if (dx * dx + dz * dz < 36 * 36) { ok = false; break; } }
-  if (!ok) continue;
-  const s = 9 + Math.random() * 7;
-  const tr = new THREE.Sprite(treeMat);
-  tr.scale.set(s * 0.67, s, 1);
-  tr.position.set(x, -0.4 + s / 2, z);
-  scene.add(tr);
-  placed++;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const taken = [];   // emprise des gros décors, pour ne pas les superposer
+const free = (x, z, r) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
+// place n décors du type k (taille h1-h2) entre les distances d1 et d2 du circuit
+function scatter(k, n, d1, d2, h1, h2, r, lowOnly = false, margin = 260) {
+  for (let tries = 0, placed = 0; tries < n * 12 && placed < n; tries++) {
+    const x = rnd(minX - margin, maxX + margin), z = rnd(minZ - margin, maxZ + margin);
+    const t = trackNear(x, z);
+    if (t.d < d1 || t.d > d2 || !free(x, z, r)) continue;
+    if (lowOnly && P[t.i].y > 1.2) continue;          // à côté d'un talus, l'objet serait enterré
+    addSprite(k, x, -0.4, z, rnd(h1, h2));
+    taken.push([x, z, r]);
+    placed++;
+  }
+}
+// tribunes le long de la ligne droite de départ
+for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
+  const p = ptAt(i, side * 37, 0);
+  addSprite('stand', p.x, p.y - 0.4, p.z, 10);
+  taken.push([p.x, p.z, 9]);
+}
+scatter('chalet', 6, 55, 150, 10, 13, 12);
+scatter('cow', 12, 40, 130, 3, 3.6, 4);
+scatter('rock', 22, 30, 90, 3, 6, 4, true);
+scatter('bush', 70, 29, 36, 2.6, 4, 2.5, true);
+scatter('pine1', 140, 36, 400, 15, 24, 4, false, 330);
+scatter('pine2', 90, 36, 400, 10, 15, 5, false, 330);
+scatter('oak', 60, 36, 300, 10, 14, 5);
+// montgolfières qui flottent au loin
+const floaters = [];
+for (let n = 0; n < 4; n++) {
+  const a = rnd(0, Math.PI * 2), r = rnd(380, 700);
+  const s = addSprite('balloon', (minX + maxX) / 2 + Math.cos(a) * r, rnd(60, 140), (minZ + maxZ) / 2 + Math.sin(a) * r, rnd(14, 20));
+  floaters.push({ s, y: s.position.y, ph: rnd(0, 6) });
+}
+// arche de départ : un panneau fixe en travers de la piste (pas un sprite, il ne doit pas tourner)
+{
+  const [w, h] = SPR.arch, AW = 2 * (CFG.roadHalf + CFG.curbW) + 9, AH = AW * h / w, i = 3;
+  const arch = new THREE.Mesh(new THREE.PlaneGeometry(AW, AH),
+    new THREE.MeshLambertMaterial({ map: sprTex.arch, alphaTest: 0.5, side: THREE.DoubleSide }));
+  arch.position.set(P[i].x, P[i].y + AH / 2 - 0.4, P[i].z);
+  arch.rotation.y = YAW[i];
+  scene.add(arch);
 }
 
 // ---------------------------------------------------------------- karts
@@ -711,7 +786,8 @@ function updateCamera(dt, snap = false) {
   const fov = 65 + (k.boostT > 0 ? 9 : 0);
   camera.fov = lerp(camera.fov, fov, 1 - Math.pow(0.01, dt));
   camera.updateProjectionMatrix();
-  mountains.position.x = camera.position.x; mountains.position.z = camera.position.z;
+  // l'horizon du panorama reste à hauteur des yeux
+  mountains.position.set(camera.position.x, camera.position.y + PANO_H * (PANO_HORIZON - 0.5), camera.position.z);
 }
 
 // ---------------------------------------------------------------- boucle
@@ -731,13 +807,15 @@ function frame(now) {
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
 window.KART = { karts, player, keys, onPress, get state() { return state; },
-  step(n) { for (let s = 0; s < n; s++) tick(last + 1000 / 60); } };
+  step(n) { for (let s = 0; s < n; s++) tick(last + 1000 / 60); last = Math.min(last, performance.now()); } };
 function tick(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = clamp((now - last) / 1000, 0, 0.05); last = now;   // jamais négatif (horloge de test en avance)
   const inp = playerInput();
   if (paused) { $('center').textContent = 'PAUSE'; renderer.render(scene, camera); return; }
 
-  if (state === 'countdown') {
+  if (state === 'countdown' && !assetsReady) {
+    $('center').textContent = 'Chargement…';
+  } else if (state === 'countdown') {
     countT -= dt;
     const n = Math.ceil(countT - 0.6);
     if (n >= 1 && n <= 3) { $('center').textContent = n; if (n < lastBeep) { sfx(440, 0.15); lastBeep = n; } }
@@ -793,6 +871,7 @@ function tick(now) {
   }
 
   updateSparks(dt);
+  for (const f of floaters) f.s.position.y = f.y + Math.sin(now / 1500 + f.ph) * 3;
   updateCamera(dt);
   const rank = ranking();
   drawHud(rank);

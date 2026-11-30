@@ -1,0 +1,93 @@
+"""Prépare les images Flow (assets/raw) pour le jeu (assets/img).
+
+- décors : fond magenta retiré (transparence + nettoyage du liseré rose), recadrés au plus juste, PNG
+- textures : recadrées et réduites (le jeu les répète en miroir : pas de couture)
+- panorama : les deux images bout à bout, fondues aux deux raccords pour boucler sur 360°
+
+python tools/process.py
+"""
+import json, os
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.join(os.path.dirname(__file__), '..')
+RAW, OUT = os.path.join(ROOT, 'assets', 'raw'), os.path.join(ROOT, 'assets', 'img')
+os.makedirs(OUT, exist_ok=True)
+
+# variante retenue pour chaque image (relue sur planche le 30/11)
+PICK = {
+    'spr_pine1': 2, 'spr_pine2': 1, 'spr_oak': 2, 'spr_bush': 2, 'spr_rock': 1, 'spr_chalet': 2,
+    'spr_stand': 1, 'spr_cow': 1, 'spr_balloon': 1, 'spr_arch': 2,
+    'tex_asphalt': 1, 'tex_grass': 1, 'tex_dirt': 1, 'tex_fence': 2,
+    'pano_a': 1, 'pano_b': 1,
+}
+raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
+
+
+def unmagenta(im, max_h=420):
+    a = np.asarray(im).astype(np.float32)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    # « magentitude » : rouge et bleu forts, vert faible
+    m = np.minimum(r, b) - g
+    alpha = np.clip((150 - m) / 90, 0, 1)            # m >= 150 : fond ; m <= 60 : objet
+    # retirer la teinte rose des bords
+    spill = np.clip(np.minimum(r, b) - g - 20, 0, None) * (alpha < 1)
+    a[..., 0] -= spill * 0.8; a[..., 2] -= spill * 0.8
+    # rogner d'un pixel le bord de la transparence
+    al = alpha.copy()
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        al = np.minimum(al, np.roll(alpha, (dy, dx), (0, 1)))
+    rgba = np.dstack([np.clip(a, 0, 255), al * 255]).astype(np.uint8)
+    out = Image.fromarray(rgba, 'RGBA')
+    ys, xs = np.where(al > 0.05)
+    out = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    if out.height > max_h:
+        out = out.resize((round(out.width * max_h / out.height), max_h), Image.LANCZOS)
+    return out
+
+
+def ground_row(im):
+    """Hauteur relative de l'horizon : première ligne (en remontant) qui n'est plus de la prairie unie."""
+    a = np.asarray(im.convert('RGB')).astype(np.float32)
+    rows = a.mean(axis=1)
+    std = a.std(axis=1).mean(axis=1)
+    h = a.shape[0]
+    y = h - 1
+    while y > 0 and rows[y, 1] > rows[y, 2] + 15 and std[y] < 22:
+        y -= 1
+    return (y + 1) / h
+
+
+meta = {}
+for k in PICK:
+    if k.startswith('spr_'):
+        im = unmagenta(raw(k), 512 if k in ('spr_stand', 'spr_arch') else 420)
+        im.save(os.path.join(OUT, k + '.png'), optimize=True)
+        meta[k] = {'w': im.width, 'h': im.height}
+    elif k.startswith('tex_'):
+        im = raw(k)
+        if k == 'tex_fence':
+            im = im.resize((768, 428), Image.LANCZOS)
+        else:
+            m = min(im.size); im = im.crop((0, 0, m, m)).resize((512, 512), Image.LANCZOS)
+        im.save(os.path.join(OUT, k + '.jpg'), quality=88)
+        meta[k] = {'w': im.width, 'h': im.height}
+
+# panorama : A + B, fondus aux raccords (A->B au milieu, B->A au bord, pour boucler)
+A, B = raw('pano_a'), raw('pano_b')
+H = 768
+A = A.resize((round(A.width * H / A.height), H), Image.LANCZOS)
+B = B.resize((round(B.width * H / B.height), H), Image.LANCZOS)
+F = 200  # largeur du fondu
+a, b = np.asarray(A).astype(np.float32), np.asarray(B).astype(np.float32)
+t = np.linspace(0, 1, F)[None, :, None]
+mid = a[:, -F:] * (1 - t) + b[:, :F] * t           # fin de A -> début de B
+wrap = b[:, -F:] * (1 - t) + a[:, :F] * t          # fin de B -> début de A
+pano = np.concatenate([wrap[:, F // 2:], a[:, F:-F], mid, b[:, F:-F], wrap[:, :F // 2]], axis=1)
+P = Image.fromarray(pano.clip(0, 255).astype(np.uint8))
+P.save(os.path.join(OUT, 'pano.jpg'), quality=86)
+meta['pano'] = {'w': P.width, 'h': P.height, 'horizon': round((ground_row(A) + ground_row(B)) / 2, 3),
+                'sky': [int(v) for v in np.asarray(P)[:8].reshape(-1, 3).mean(0)]}
+
+json.dump(meta, open(os.path.join(OUT, 'meta.json'), 'w'), indent=1)
+print(json.dumps(meta['pano']), len(meta), 'images')
