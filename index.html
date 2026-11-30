@@ -89,7 +89,7 @@
   ↑ / W : accélérer — ↓ / S : freiner, reculer<br>
   ← → / A D : tourner<br>
   Espace ou Maj : saut + dérapage (tenir en tournant, relâcher = turbo)<br>
-  E : utiliser l'objet — R : recommencer — Échap : pause<br>
+  E : utiliser l'objet (gant + ↓ : frappe derrière) — R : recommencer — Échap : pause<br>
   P : rendu rétro (basse résolution) on/off — M : son — H : cacher l'aide<br>
   Manette : A/RT accélérer, B/LT freiner, RB/X déraper, LB/Y objet
 </div>
@@ -528,6 +528,7 @@ function placeOnGrid() {
       heading: YAW[idx], speed: 0, vh: 0, hop: 0, wantDrift: false,
       drifting: false, driftDir: 0, driftCharge: 0, boostT: 0, boostKind: '', spinT: 0, item: null, immuneT: 0,
       idx, prevIdx: idx, lap: 0, cp: true, finished: false, finishTime: 0, lat, speedMul: 1, steerVis: 0,
+      punch: null, kvx: 0, kvz: 0,
     });
     k.body.rotation.set(0, 0, 0);
     k.ai.itemT = 2 + Math.random() * 3;
@@ -580,12 +581,20 @@ for (const idx of [150, 560, 820]) {
 const ITEMS = {
   turbo: { label: 'Turbo', icon: '🔥' },
   flaque: { label: 'Flaque', icon: '🛢️' },
+  gant: { label: 'Gant', icon: '🥊' },
 };
+// tirage d'un objet : 40 % turbo, 25 % flaque, 35 % gant
+const drawItem = () => { const r = Math.random(); return r < 0.4 ? 'turbo' : r < 0.65 ? 'flaque' : 'gant'; };
 const puddles = [];
 const puddleGeo = new THREE.CylinderGeometry(1.8, 1.8, 0.06, 16);
 const puddleMat = new THREE.MeshLambertMaterial({ color: 0x1a1020 });
-function useItem(k) {
+function useItem(k, back = false) {
   if (!k.item) return;
+  if (k.item === 'gant') {
+    if (k.punch) return;                                  // un coup à la fois
+    k.punch = { t: 0, dir: back ? -1 : 1, hit: new Set() };
+    sfx(300, 0.08, 'square', 0.06); setTimeout(() => sfx(180, 0.1, 'square', 0.06), 60);
+  }
   if (k.item === 'turbo') { k.boostT = 1.5; k.boostKind = 'item'; sfx(220, 0.25, 'sawtooth'); }
   if (k.item === 'flaque') {
     const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
@@ -597,10 +606,110 @@ function useItem(k) {
   }
   k.item = null;
 }
+// ---------------------------------------------------------------- gant de boxe à ressort
+const PUNCH = { reach: 14, out: 0.12, hold: 0.12, back: 0.22 };   // portée (m) et durées (s)
+function makeGlove() {
+  const g = new THREE.Group();
+  const red = lambert(0xd42020), white = lambert(0xf4f4f4);
+  const fist = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10), red); fist.scale.set(1, 0.85, 1.15); g.add(fist);
+  const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), red); thumb.position.set(0.7, 0.15, 0.15); g.add(thumb);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.7, 14), white); cuff.rotation.x = Math.PI / 2; cuff.position.z = -1.05; g.add(cuff);
+  const lace = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.5), white); lace.position.set(0, 0.62, -0.55); g.add(lace);
+  // ressort : un zigzag tracé du kart jusqu'au gant
+  const springPts = new Float32Array(3 * 41);
+  const springGeo = new THREE.BufferGeometry(); springGeo.setAttribute('position', new THREE.BufferAttribute(springPts, 3));
+  const spring = new THREE.Line(springGeo, new THREE.LineBasicMaterial({ color: 0x9aa0aa }));
+  spring.frustumCulled = false;
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1, 8), lambert(0x8a8f98));
+  const rodHolder = new THREE.Group(); rod.rotation.x = Math.PI / 2; rodHolder.add(rod);
+  g.scale.setScalar(1.6);                                 // gros gant, bien visible de derrière
+  const holder = new THREE.Group(); holder.add(g, spring, rodHolder);
+  return { holder, glove: g, spring, springPts, rod: rodHolder };
+}
+// bulle « POW ! » façon bande dessinée
+const powTex = canvasTex(256, 256, (c) => {
+  const pts = 14; c.beginPath();
+  for (let n = 0; n < pts * 2; n++) {
+    const a = n / (pts * 2) * Math.PI * 2, r = n % 2 ? 70 : 122;
+    c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
+  }
+  c.closePath(); c.fillStyle = '#ffd61f'; c.fill(); c.lineWidth = 9; c.strokeStyle = '#d0201a'; c.stroke();
+  c.font = 'bold 64px "Trebuchet MS", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.lineWidth = 10; c.strokeStyle = '#111'; c.strokeText('POW!', 128, 132); c.fillStyle = '#ff3b1f'; c.fillText('POW!', 128, 132);
+});
+const pows = [];
+for (let n = 0; n < 4; n++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: powTex, transparent: true, depthTest: false }));
+  sp.visible = false; sp.renderOrder = 10; scene.add(sp); pows.push({ sp, t: 1 });
+}
+let powI = 0;
+function showPow(x, y, z) {
+  const p = pows[powI++ % pows.length]; p.t = 0; p.sp.visible = true; p.sp.position.set(x, y, z);
+  const stars = [C3(0xffffff), C3(0xfff3a0), C3(0xffc21a), C3(0xff6a1a)];
+  for (let n = 0; n < 14; n++) {
+    const a = Math.random() * Math.PI * 2, v = 6 + Math.random() * 8;
+    spawnParticle(x, y, z, { size: 0.7, size1: 0.2, life: 0.45, g: 10, vx: Math.cos(a) * v, vy: 4 + Math.random() * 6, vz: Math.sin(a) * v, cols: stars });
+  }
+}
+function updatePows(dt) {
+  for (const p of pows) {
+    if (p.t >= 1) continue;
+    p.t += dt / 0.6;
+    const pop = p.t < 0.15 ? p.t / 0.15 * 1.25 : p.t < 0.3 ? 1.25 - (p.t - 0.15) / 0.15 * 0.25 : 1;
+    p.sp.scale.set(5.5 * pop, 5.5 * pop, 1);
+    p.sp.material.opacity = p.t < 0.7 ? 1 : 1 - (p.t - 0.7) / 0.3;
+    if (p.t >= 1) p.sp.visible = false;
+  }
+}
+// animation du coup et touches
+function updatePunches(dt) {
+  for (const k of karts) {
+    if (!k.punch) { if (k.gl) k.gl.holder.visible = false; continue; }
+    if (!k.gl) { k.gl = makeGlove(); k.group.add(k.gl.holder); }
+    const pu = k.punch; pu.t += dt;
+    const T1 = PUNCH.out, T2 = T1 + PUNCH.hold, T3 = T2 + PUNCH.back;
+    const e = pu.t < T1 ? pu.t / T1 : pu.t < T2 ? 1 : Math.max(0, 1 - (pu.t - T2) / PUNCH.back);
+    const ease = 1 - Math.pow(1 - e, 3);
+    const base = 1.9, ext = base + ease * (PUNCH.reach - base), d = pu.dir;
+    // tout est dans le repère du kart (z = vers l'avant)
+    const gl = k.gl; gl.holder.visible = true;
+    gl.glove.position.set(0, 1.5, d * ext);
+    gl.glove.rotation.set(0, d > 0 ? 0 : Math.PI, 0);
+    const z0 = d * 1.5, z1 = d * (ext - 1.9), len = Math.abs(z1 - z0);
+    gl.rod.position.set(0, 1.5, (z0 + z1) / 2); gl.rod.scale.set(1, 1, Math.max(0.01, len));
+    for (let n = 0; n <= 40; n++) {
+      const t = n / 40;
+      gl.springPts[n * 3] = Math.sin(t * Math.PI * 24) * 0.55;
+      gl.springPts[n * 3 + 1] = 1.5 + Math.cos(t * Math.PI * 24) * 0.55;
+      gl.springPts[n * 3 + 2] = z0 + (z1 - z0) * t;
+    }
+    gl.spring.geometry.attributes.position.needsUpdate = true;
+    // touches pendant l'aller et le maintien : tout kart proche du segment kart -> gant
+    if (pu.t < T2) {
+      const fx = Math.sin(k.heading) * d, fz = Math.cos(k.heading) * d;
+      for (const o of karts) {
+        if (o === k || pu.hit.has(o)) continue;
+        const rx = o.x - k.x, rz = o.z - k.z, along = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
+        if (along > 1 && along < ext + 1.2 && side < 2.3) {
+          pu.hit.add(o);
+          // envolé en tournoyant, éjecté vers l'avant du coup et un peu sur le côté
+          const sideSign = Math.sign(rx * fz - rz * fx) || 1;
+          o.vh = 13; o.hop = Math.max(o.hop, 0.01); o.spinT = 1.4; o.speed *= 0.25;
+          o.drifting = false; o.driftCharge = 0; o.boostT = 0; o.wantDrift = false;
+          o.kvx += fx * 26 + fz * sideSign * 10; o.kvz += fz * 26 - fx * sideSign * 10;
+          showPow(o.x, o.y + 2.5, o.z);
+          if (k.isPlayer || o.isPlayer) { sfx(95, 0.22, 'square', 0.18); sfx(60, 0.35, 'sawtooth', 0.12); }
+        }
+      }
+    }
+    if (pu.t >= T3) k.punch = null;
+  }
+}
 function clearItems() {
   for (const p of puddles) scene.remove(p.mesh);
   puddles.length = 0;
   for (const b of itemBoxes) b.respawn = 0;
+  for (const p of pows) { p.t = 1; p.sp.visible = false; }
 }
 
 // ---------------------------------------------------------------- étincelles
@@ -710,7 +819,9 @@ function updateKart(k, inp, dt) {
   const rx = -fz, rz = fx;                         // droite du pilote
   let vx = fx * k.speed, vz = fz * k.speed;
   if (k.drifting) { vx -= k.driftDir * rx * k.speed * 0.18; vz -= k.driftDir * rz * k.speed * 0.18; }
-  k.x += vx * dt; k.z += vz * dt;
+  k.x += (vx + k.kvx) * dt; k.z += (vz + k.kvz) * dt;
+  // poussée reçue (coup de gant) qui s'amortit
+  const kd = Math.pow(0.04, dt); k.kvx *= kd; k.kvz *= kd;
   nearest(k);
 
   // barrières : on annule la vitesse qui rentre dans le mur, petit rebond
@@ -739,7 +850,7 @@ function updateKart(k, inp, dt) {
   k.prevIdx = cur;
 
   // objets
-  if (inp.itemPressed) useItem(k);
+  if (inp.itemPressed) useItem(k, inp.brake || inp.punchBack);
 
   // affichage du modèle
   k.y = k.groundY + k.hop;
@@ -793,8 +904,19 @@ function aiInput(k, dt) {
   const curv = Math.abs(angDiff(YAW[(k.idx + 35) % N], YAW[k.idx]));
   const accel = !(curv > 0.8 && k.speed > CFG.maxSpeed * 0.78);
   let itemPressed = false;
-  if (k.item) { a.itemT -= dt; if (a.itemT < 0) { itemPressed = true; a.itemT = 1 + Math.random() * 4; } }
-  return { steer, accel, brake: false, drift: false, driftPressed: false, itemPressed };
+  let punchBack = false;
+  if (k.item === 'gant') {
+    const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
+    for (const o of karts) {
+      if (o === k) continue;
+      const rx = o.x - k.x, rz = o.z - k.z, along = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
+      if (side < 2.2 && along > 2 && along < PUNCH.reach) itemPressed = true;
+      if (side < 2.2 && along < -2 && along > -PUNCH.reach * 0.8) { itemPressed = true; punchBack = true; }
+    }
+    a.itemT -= dt;
+    if (a.itemT < -10) { itemPressed = true; a.itemT = 2; }  // ne le garde pas éternellement
+  } else if (k.item) { a.itemT -= dt; if (a.itemT < 0) { itemPressed = true; a.itemT = 1 + Math.random() * 4; } }
+  return { steer, accel, brake: false, drift: false, driftPressed: false, itemPressed, punchBack };
 }
 
 // ---------------------------------------------------------------- entrées
@@ -1023,6 +1145,9 @@ function tick(now) {
     }
   }
 
+  updatePunches(dt);
+  updatePows(dt);
+
   // boîtes d'objets
   for (const bx of itemBoxes) {
     if (bx.respawn > 0) { bx.respawn -= dt; bx.mesh.visible = bx.respawn <= 0; continue; }
@@ -1031,7 +1156,7 @@ function tick(now) {
     for (const k of karts) {
       if (Math.hypot(k.x - bx.x, k.z - bx.z) < 2.4) {
         bx.respawn = 3; bx.mesh.visible = false;
-        if (!k.item) { k.item = Math.random() < 0.6 ? 'turbo' : 'flaque'; if (k.isPlayer) sfx(660, 0.12); }
+        if (!k.item) { k.item = drawItem(); if (k.isPlayer) sfx(660, 0.12); }
         break;
       }
     }

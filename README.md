@@ -18,6 +18,7 @@ Prototype sans textures : circuit en 3D simple, décors en sprites 2D, dérapage
 | Tourner | ← → / A D | stick gauche | ◀ ▶ |
 | Saut + dérapage | Espace / Maj | RB / X | DÉRAPAGE |
 | Objet | E | LB / Y | OBJET |
+| Gant vers l'arrière | ↓ + E | B + LB | FREIN + OBJET |
 | Pause | Échap | Start | II |
 
 Tenir le dérapage en tournant charge un turbo : bleu après ~1 s, orange après ~2 s, déclenché au relâchement.
