@@ -84,7 +84,7 @@
   ← → / A D : tourner<br>
   Espace ou Maj : saut + dérapage (tenir en tournant, relâcher = turbo)<br>
   E : utiliser l'objet — R : recommencer — Échap : pause<br>
-  P : rendu rétro on/off — M : son — H : cacher l'aide<br>
+  P : rendu rétro (basse résolution) on/off — M : son — H : cacher l'aide<br>
   Manette : A/RT accélérer, B/LT freiner, RB/X déraper, LB/Y objet
 </div>
 <div class="hud" id="results"></div>
@@ -123,7 +123,7 @@ function angDiff(a, b) {
 
 // ---------------------------------------------------------------- rendu
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });   // lissage des bords (MSAA)
 const scene = new THREE.Scene();
 const SKY = 0x326a99, HAZE = 0xa9cde8;
 scene.background = new THREE.Color(SKY);
@@ -160,9 +160,11 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 sun.position.set(200, 300, 120);
 scene.add(sun);
 
-let retro = true;
+// rendu rétro (moitié de la résolution, touche P) : désactivé par défaut depuis le 30/11, il faisait grésiller le mouvement
+let retro = false;
+const MAX_RATIO = matchMedia('(pointer: coarse)').matches ? 1.5 : 2;   // téléphone : un peu moins, pour garder la fluidité
 function resize() {
-  renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, MAX_RATIO));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -238,7 +240,7 @@ function meshFrom(pos, col, uv, map, cutout = false) {
   if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: map || null,
-    alphaTest: cutout ? 0.5 : 0 }));   // cutout : les trous de l'image laissent voir le décor
+    alphaTest: cutout ? 0.5 : 0, alphaToCoverage: cutout }));   // cutout : les trous de l'image laissent voir le décor
   scene.add(m);
   return m;
 }
@@ -313,7 +315,8 @@ scene.add(mountains);
 
 // décors en sprites (toujours face à la caméra, posés par le bas)
 const sprMat = {};
-for (const k in SPR) sprMat[k] = new THREE.SpriteMaterial({ map: sprTex[k], alphaTest: 0.5 });
+// alphaToCoverage : avec le lissage MSAA, les contours détourés deviennent doux au lieu d'être en escalier
+for (const k in SPR) sprMat[k] = new THREE.SpriteMaterial({ map: sprTex[k], alphaTest: 0.5, alphaToCoverage: true });
 function addSprite(k, x, y, z, h) {
   const [w, hh] = SPR[k];
   const s = new THREE.Sprite(sprMat[k]);
@@ -369,7 +372,7 @@ for (let n = 0; n < 4; n++) {
 {
   const [w, h] = SPR.arch, AW = 2 * (CFG.roadHalf + CFG.curbW) + 9, AH = AW * h / w, i = 3;
   const arch = new THREE.Mesh(new THREE.PlaneGeometry(AW, AH),
-    new THREE.MeshLambertMaterial({ map: sprTex.arch, alphaTest: 0.5, side: THREE.DoubleSide }));
+    new THREE.MeshLambertMaterial({ map: sprTex.arch, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide }));
   arch.position.set(P[i].x, P[i].y + AH / 2 - 0.4, P[i].z);
   arch.rotation.y = YAW[i];
   scene.add(arch);
