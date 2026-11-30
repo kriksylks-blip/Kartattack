@@ -42,12 +42,15 @@
     color: #fff; font: bold 14px "Trebuchet MS", sans-serif; display: flex; align-items: center;
     justify-content: center; text-align: center; text-shadow: 1px 1px 0 #000; touch-action: none; }
   .tb.on { background: rgba(255,220,80,.55); }
-  #steer { position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom));
-    width: 210px; height: 96px; display: flex; gap: 10px; touch-action: none; }
-  #steer div { flex: 1; border-radius: 18px; border: 3px solid rgba(255,255,255,.85);
+  /* zone tactile invisible, bien plus haute que les boutons dessinés */
+  #steer { position: fixed; left: 0; bottom: 0; width: calc(min(42vw, 320px) + env(safe-area-inset-left));
+    height: 78vh; touch-action: none; }
+  #steer .pad { position: absolute; left: calc(12px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom));
+    width: 210px; height: 96px; display: flex; gap: 10px; pointer-events: none; }
+  #steer .pad div { flex: 1; border-radius: 18px; border: 3px solid rgba(255,255,255,.85);
     background: rgba(255,255,255,.18); color: #fff; font-size: 38px; display: flex;
     align-items: center; justify-content: center; text-shadow: 1px 1px 0 #000; }
-  #steer div.on { background: rgba(255,220,80,.55); }
+  #steer .pad div.on { background: rgba(255,220,80,.55); }
   #bDrift { right: calc(14px + env(safe-area-inset-right)); width: 112px; height: 112px; font-size: 15px; }
   #bBrake { right: calc(140px + env(safe-area-inset-right)); width: 70px; height: 70px; }
   #bItem { right: calc(140px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); width: 70px; height: 70px; }
@@ -86,7 +89,7 @@
 </div>
 <div class="hud" id="results"></div>
 <div id="touch">
-  <div id="steer"><div data-k="ArrowLeft">◀</div><div data-k="ArrowRight">▶</div></div>
+  <div id="steer"><div class="pad"><div>◀</div><div>▶</div></div></div>
   <div class="tb" id="bDrift" data-k="Space">DÉRAPAGE</div>
   <div class="tb" id="bBrake" data-k="ArrowDown">FREIN</div>
   <div class="tb" id="bItem" data-k="KeyE">OBJET</div>
@@ -106,6 +109,9 @@ const CFG = {
   roadHalf: 10, curbW: 1.5, wallLat: 26, grassHalf: 27,
   maxSpeed: 48, offroadMax: 22, boostSpeed: 68,
   accel: 30, brake: 55, reverseMax: 12,
+  // braquage en dérapage (rad/s) : base = sans toucher, ± range = en serrant / en ouvrant
+  // avant : 1,35 au neutre, 1,9 en serrant, 0,8 en ouvrant
+  driftBase: 0.9, driftRange: 0.45,
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -459,7 +465,7 @@ function updateKart(k, inp, dt) {
   const fx0 = Math.sin(k.heading), fz0 = Math.cos(k.heading);
   if (k.drifting) {
     const s = inp.steer * k.driftDir;             // -1 (s'ouvre) .. +1 (serre)
-    k.heading -= k.driftDir * (0.8 + 0.55 * (s + 1)) * dt;
+    k.heading -= k.driftDir * (CFG.driftBase + CFG.driftRange * s) * dt;
     k.driftCharge += dt * (0.8 + 0.7 * Math.max(0, s));
   } else {
     const auth = Math.min(1, sp / 12) * (k.speed >= 0 ? 1 : -1);
@@ -614,9 +620,10 @@ for (const b of document.querySelectorAll('#touch .tb')) {
 }
 // pavé de direction : on peut glisser le pouce de gauche à droite sans le lever
 const steerPad = document.getElementById('steer');
-const [padL, padR] = steerPad.children;
+const padBox = steerPad.querySelector('.pad');
+const [padL, padR] = padBox.children;
 function steerFrom(e) {
-  const r = steerPad.getBoundingClientRect();
+  const r = padBox.getBoundingClientRect();   // gauche/droite décidé par rapport au milieu des boutons dessinés
   const left = e.clientX < r.left + r.width / 2;
   keys[left ? 'add' : 'delete']('ArrowLeft'); keys[left ? 'delete' : 'add']('ArrowRight');
   padL.classList.toggle('on', left); padR.classList.toggle('on', !left);
