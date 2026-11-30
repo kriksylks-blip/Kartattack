@@ -1,0 +1,27 @@
+# Kartattack
+
+Jeu de course de karts façon années N64, jouable dans le navigateur (Three.js, un seul fichier `index.html`).
+
+Prototype sans textures : circuit en 3D simple, décors en sprites 2D, dérapage avec turbo, objets, 5 adversaires, 3 tours.
+
+## Jouer
+
+- En ligne (ordinateur ou téléphone en paysage) : https://kriksylks-blip.github.io/Kartattack/
+- En local : `python -m http.server 8765` dans ce dossier, puis http://localhost:8765
+
+## Commandes
+
+| Action | Clavier | Manette | Téléphone |
+|---|---|---|---|
+| Accélérer | ↑ / W | A / RT | automatique |
+| Freiner, reculer | ↓ / S | B / LT | FREIN |
+| Tourner | ← → / A D | stick gauche | ◀ ▶ |
+| Saut + dérapage | Espace / Maj | RB / X | DÉRAPAGE |
+| Objet | E | LB / Y | OBJET |
+| Pause | Échap | Start | II |
+
+Tenir le dérapage en tournant charge un turbo : bleu après ~1 s, orange après ~2 s, déclenché au relâchement.
+
+## Suite prévue
+
+Textures de piste, panorama du ciel et pilotes en sprites 8 angles générés avec Google Flow.
