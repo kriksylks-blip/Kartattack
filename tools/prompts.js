@@ -79,6 +79,43 @@ JOBS.push(
   { id: 'c_robot', ratio: '1:1', prompt: CHAR('a small round cute robot with a big glowing screen as a face showing happy pixel eyes, a little antenna with a ball on top, driving a small metallic yellow go-kart with blue lights.') },
   { id: 'c_cat', ratio: '1:1', prompt: CHAR('a chubby black and white cat with a racing cap worn backwards, fingerless gloves and a cheeky grin, driving a small purple go-kart with lightning stickers.') },
 );
+// comme CHAR, mais la vue et le fond sont donnés dans la description
+const CHARV = d => `Character design for an original cute kart racing video game: ${d} Chibi proportions with a big round head and a small body, `
+  + 'big expressive shiny eyes, soft rounded shapes, joyful confident expression, both front paws on the steering wheel, no ground, no shadow.' + CSTYLE;
+// pilote principal retenu (02/12) : renard, variante b (c_fox_2) — volant mal placé (dans la portière) à corriger
+const FOX = 'orange fox cub with huge fluffy ears and a big fluffy white-tipped tail, brown aviator goggles on its forehead, red scarf, '
+  + 'small round orange go-kart with yellow flame stickers, black tyres';
+JOBS.push(
+  { id: 'fox_ref', ratio: '1:1', ref: 'c_fox_2', prompt: `Same character and same kart as the reference image, identical design, proportions and colours (${FOX}). `
+    + 'CORRECTION: the steering wheel sits on a short steering column in the CENTER of the cockpit, directly in front of the driver\'s chest, '
+    + 'both front paws holding it; nothing attached to the side door. Three-quarter front view of the whole kart and driver, chibi proportions, '
+    + `joyful expression. Background: ${KEY} only, no ground, no shadow.` + CSTYLE },
+  // 2e essai : dans fox_ref, le kart regardait à gauche et le renard à droite, la colonne du volant partait dans la portière
+  { id: 'fox_ref2', ratio: '1:1', ref: 'c_fox_2', prompt: 'Same fox character as the reference image: identical face, ears, aviator goggles, red scarf, fluffy tail and colours. '
+    + 'Redraw the kart so the scene is physically correct: the kart and the driver face the SAME direction, toward the viewer at a front three-quarter angle, '
+    + 'we clearly see the front bumper, both headlights and the short hood IN FRONT of the driver. The steering wheel is right in front of the driver\'s chest, '
+    + 'tilted toward him, mounted on a short column that goes FORWARD into the dashboard toward the hood, never sideways into a door. '
+    + 'The kart is a small open-cockpit go-kart with a rounded orange body, yellow and red flame stickers on its sides, four chunky black tyres and a small exhaust pipe at the back. '
+    + `Both front paws on the steering wheel, joyful expression, chibi proportions. Background: ${KEY} only, no ground, no shadow.` + CSTYLE },
+  // 3e essai SANS référence (la référence fait recopier la mauvaise composition) : kart qui arrive vers nous
+  { id: 'fox_front', ratio: '1:1', prompt: CHARV('a chubby little orange fox cub with huge fluffy ears with cream insides, a big fluffy orange tail with a white tip, '
+    + 'brown leather aviator goggles pushed up on its forehead, a red scarf flapping in the wind. It drives a small rounded open-cockpit orange go-kart '
+    + 'with yellow and red flame stickers on the sides, round headlights and four chunky black tyres. VIEW: the kart is coming straight TOWARD the viewer, '
+    + 'seen from the front and slightly from the left; we see the front bumper, both headlights and the short hood in the foreground. '
+    + 'The driver sits behind the hood and faces the viewer; the steering wheel is between the driver and the viewer, in front of his chest, '
+    + 'its column going forward into the dashboard. Background: plain flat solid pure MAGENTA color (#FF00FF) only.') },
+);
+// pilote principal validé (02/12) : fox_front_1. Planche 8 angles pour le jeu (sprite choisi selon l'angle de la caméra)
+JOBS.push(
+  { id: 'fox_turn', ratio: '16:9', ref: 'fox_front_1', prompt: 'Character turnaround sprite sheet for a kart racing video game: the SAME fox character driving the SAME orange go-kart as the reference image, '
+    + 'identical design, colours, goggles, red scarf, fluffy tail and flame stickers in every view. 8 views of the kart and driver rotating in place, '
+    + 'arranged in TWO ROWS of 4, read left to right: top row 1) front view 2) front-right three-quarter view 3) right side profile facing right '
+    + '4) back-right three-quarter view; bottom row 5) back view seen from directly behind (we see the rear of the kart with its exhaust pipe, '
+    + 'the back of the driver\'s head, both ears and the fluffy tail) 6) back-left three-quarter view 7) left side profile facing left '
+    + '8) front-left three-quarter view. In every view the driver sits inside the kart facing the same direction as the kart, both paws on the steering wheel. '
+    + 'CRUCIAL: every view is drawn at exactly the same scale and the same height, wheels on the same baseline in each row, wide empty gaps between views, nothing overlapping. '
+    + `Background: ${KEY} only, no grid lines, no frame borders, no numbers, no text, no shadow.` + CSTYLE },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

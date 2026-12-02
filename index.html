@@ -520,6 +520,48 @@ const karts = ROSTER.map(([name, color], k) => {
 });
 const player = karts.find(k => k.isPlayer);
 
+// ---------------------------------------------------------------- pilotes en sprites (8 angles, images Flow)
+// vue n : 0 face, 1 trois-quarts avant (nez à gauche), 2 profil (nez à gauche), 3 trois-quarts arrière (nez à gauche),
+// 4 dos, 5 trois-quarts arrière (nez à droite), 6 profil (nez à droite), 7 trois-quarts avant (nez à droite)
+const DRIVERS = {
+  fox: { dims: [[244, 326], [302, 330], [366, 332], [304, 335], [254, 327], [332, 334], [356, 341], [312, 343]], ppu: 75 },        // ppu : pixels par mètre (le kart de face fait ~3,2 m de large)
+};
+for (const [name, d] of Object.entries(DRIVERS)) d.tex = d.dims.map((_, n) => loadTex(`sprites/${name}_${n}.png`, false));
+// ombre ronde sous chaque kart
+const shadowTex = canvasTex(64, 64, (c) => {
+  const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+});
+for (const k of karts) {
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 4.2), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.06; sh.renderOrder = 1; k.group.add(sh); k.shadow = sh;
+}
+function setDriver(k, name) {
+  const d = DRIVERS[name];
+  k.driver = d; k.body.visible = false;                   // le kart en cubes est caché, le sprite le remplace
+  k.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: d.tex[4], alphaTest: 0.5, alphaToCoverage: true }));
+  k.sprite.center.set(0.5, 0.03);
+  k.group.add(k.sprite);
+}
+setDriver(player, 'fox');
+// choisit la vue selon l'angle entre le kart (dérapage et vrille compris) et la caméra
+function updateDriverSprites() {
+  for (const k of karts) {
+    if (!k.sprite) continue;
+    const vis = k.heading + k.body.rotation.y;
+    const toKart = Math.atan2(k.x - camera.position.x, k.z - camera.position.z);
+    const steps = Math.round(angDiff(vis, toKart) / (Math.PI / 4));
+    const n = ((4 - steps) % 8 + 8) % 8;
+    const [w, h] = k.driver.dims[n];
+    if (k.sprite.material.map !== k.driver.tex[n]) k.sprite.material.map = k.driver.tex[n];
+    k.sprite.scale.set(w / k.driver.ppu, h / k.driver.ppu, 1);
+    // penché dans les virages, salto quand il est boxé
+    const flip = k.flipT > 0 ? (1 - k.flipT / 0.7) * Math.PI * 2 : 0;
+    k.sprite.material.rotation = -k.steerVis * 0.06 + flip;
+    k.shadow.scale.setScalar(Math.max(0.4, 1 - k.hop * 0.08));
+  }
+}
+
 function placeOnGrid() {
   karts.forEach((k, n) => {
     const row = Math.floor(n / 2), idx = (N - 6 - row * 6 + N) % N, lat = n % 2 ? -4.5 : 4.5;
@@ -1246,6 +1288,7 @@ function tick(now) {
     w.s.material.rotation = -now / 1000 * w.speed;
   }
   updateCamera(dt);
+  updateDriverSprites();
   const rank = ranking();
   drawHud(rank);
 
