@@ -98,6 +98,38 @@
   "w": 290,
   "h": 242
  },
+ "fx_flame_back_1": {
+  "w": 254,
+  "h": 256
+ },
+ "fx_flame_back_2": {
+  "w": 262,
+  "h": 256
+ },
+ "fx_flame_back_blue_1": {
+  "w": 257,
+  "h": 256
+ },
+ "fx_flame_back_blue_2": {
+  "w": 259,
+  "h": 256
+ },
+ "fx_flame_side_1": {
+  "w": 782,
+  "h": 256
+ },
+ "fx_flame_side_2": {
+  "w": 595,
+  "h": 256
+ },
+ "fx_flame_side_blue_1": {
+  "w": 771,
+  "h": 256
+ },
+ "fx_flame_side_blue_2": {
+  "w": 707,
+  "h": 256
+ },
  "pano": {
   "w": 2352,
   "h": 768,

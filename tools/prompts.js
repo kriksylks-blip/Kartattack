@@ -135,6 +135,22 @@ JOBS.push(
     + 'merged together, pure white with soft light grey and pale blue-grey cel shading on its lower side, thick soft shapes, no outline or a very thin '
     + `light grey outline, centered with empty space around it. Background: ${KEY} only, no ground, no shadow.` + CSTYLE },
 );
+// flammes de turbo stylisées (02/12) : jet vu de côté (posé en croix dans l'axe du kart) + gerbe vue de dos (face caméra)
+const FLAMEP = (view, pal) => `Single 2D game visual effect sprite for a cartoon kart racing game: ${view} `
+  + `Stylized cartoon fire in the style of a modern animated film: bold flat shapes, crisp clean edges, ${pal}, `
+  + `a few small sparks around it. Background: ${KEY} only, nothing else.` + CSTYLE;
+const ORANGE = 'a blazing white-hot core, then bright yellow, then vivid orange, with deep red curling tongue tips';
+const BLUE = 'a blazing white-hot core, then bright cyan, then vivid electric blue, with deep indigo curling tongue tips, no pink, no purple';
+const JET_SIDE = 'a horizontal rocket-exhaust flame jet seen from the side, pointing to the LEFT: its narrow round base is at the right edge, it widens, '
+  + 'then splits into three or four wavy pointed flame tongues toward the left, the jet fills the whole width of the image.';
+const JET_BACK = 'a round rocket-exhaust flame burst seen from directly behind, blasting straight toward the viewer: a bright circular core '
+  + 'surrounded by a ring of wavy pointed flame tongues radiating outward like a star, centered.';
+JOBS.push(
+  { id: 'fx_flame_side', ratio: '16:9', prompt: FLAMEP(JET_SIDE, ORANGE) },
+  { id: 'fx_flame_side_blue', ratio: '16:9', prompt: FLAMEP(JET_SIDE, BLUE) },
+  { id: 'fx_flame_back', ratio: '1:1', prompt: FLAMEP(JET_BACK, ORANGE) },
+  { id: 'fx_flame_back_blue', ratio: '1:1', prompt: FLAMEP(JET_BACK, BLUE) },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

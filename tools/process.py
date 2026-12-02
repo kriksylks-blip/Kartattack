@@ -25,7 +25,7 @@ PICK = {
     'spr_portal': 1, 'tex_tunnel': 2,
 }
 # effets : toutes les variantes sont gardées (fx_<nom>_<n>.png)
-FX = {'fx_smoke': [1, 2]}
+FX = {'fx_smoke': [1, 2], 'fx_flame_back': [1, 2], 'fx_flame_back_blue': [1, 2], 'fx_flame_side': [1, 2], 'fx_flame_side_blue': [1, 2]}
 raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
 
 

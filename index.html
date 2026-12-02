@@ -928,6 +928,57 @@ function updateSkids(dt) {
   }
 }
 
+// ---------------------------------------------------------------- flammes de turbo stylisées (images Flow)
+// side : jet vu de côté (base à droite de l'image, langues de feu vers la gauche) ; back : gerbe vue de dos
+const FLAMES = {
+  orange: { side: [['fx_flame_side_1.png', 782], ['fx_flame_side_2.png', 595]], back: ['fx_flame_back_1.png', 'fx_flame_back_2.png'] },
+  blue: { side: [['fx_flame_side_blue_1.png', 771], ['fx_flame_side_blue_2.png', 707]], back: ['fx_flame_back_blue_1.png', 'fx_flame_back_blue_2.png'] },
+};
+for (const f of Object.values(FLAMES)) {
+  f.sideTex = f.side.map(([n, w]) => ({ tex: loadTex(n, false), aspect: w / 256 }));
+  f.backTex = f.back.map((n) => loadTex(n, false));
+}
+const flameGeo = new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0);   // la base du jet est à l'origine
+function makeExhaust(k, x, y, z) {
+  const jet = new THREE.Group(); jet.position.set(x, y, z); jet.rotation.y = -Math.PI / 2;   // axe du jet = arrière du kart
+  const mat = () => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const v = new THREE.Mesh(flameGeo, mat()), h = new THREE.Mesh(flameGeo, mat());
+  h.rotation.x = Math.PI / 2;                              // deux plans en croix : visibles de côté comme de dessus
+  v.renderOrder = h.renderOrder = 3; jet.add(v, h);
+  const back = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  back.renderOrder = 4; back.position.set(x, y, z - 0.25);
+  k.group.add(jet, back);
+  return { jet, v, h, back };
+}
+for (const k of karts) {
+  // kart en cubes : deux pots ; pilote en sprite : un pot au centre, au ras du sol
+  k.exhausts = k.isPlayer ? [makeExhaust(k, 0, 0.85, -1.15)] : [makeExhaust(k, -0.45, 0.8, -1.75), makeExhaust(k, 0.45, 0.8, -1.75)];
+}
+let flameTick = 0;
+function updateExhaustFlames() {
+  flameTick++;
+  for (const k of karts) {
+    const on = k.boostT > 0 || k.mega;
+    const pal = FLAMES[k.boostKind === 'blue' && !k.mega ? 'blue' : 'orange'];
+    const len = k.mega ? 5.2 : k.boostKind === 'blue' ? 2.4 : 3.4;
+    // vue de dos : la gerbe face caméra se voit surtout quand on regarde l'arrière du kart
+    const toCamX = camera.position.x - k.x, toCamZ = camera.position.z - k.z, dl = Math.hypot(toCamX, toCamZ) || 1;
+    const behind = Math.max(0, -(Math.sin(k.heading) * toCamX + Math.cos(k.heading) * toCamZ) / dl);
+    for (const [n, e] of k.exhausts.entries()) {
+      e.jet.visible = e.back.visible = on;
+      if (!on) continue;
+      // vacillement : on alterne les deux dessins et on fait varier la taille
+      const pick = (flameTick + n) >> 2 & 1;
+      const st = pal.sideTex[pick], L = len * (0.82 + Math.random() * 0.36), H = L / st.aspect * 1.25;
+      for (const m of [e.v, e.h]) { m.material.map = st.tex; m.material.needsUpdate = m.userData.tex !== st.tex; m.userData.tex = st.tex; m.scale.set(L, H, 1); }
+      e.back.material.map = pal.backTex[pick];
+      const b = (k.mega ? 3.4 : k.boostKind === 'blue' ? 1.8 : 2.3) * (0.8 + Math.random() * 0.4) * (0.35 + 0.65 * behind);
+      e.back.scale.set(b, b, 1); e.back.material.rotation = Math.random() * 6.28;
+      e.back.material.opacity = 0.35 + 0.65 * behind;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- méga-bond : charge, décollage, vol, atterrissage
 const MEGA = { charge: 0.32, jump: 15, gravity: 24, speed: 98, landBoost: 0.8 };
 const goldCols = [C3(0xffffff), C3(0xfff1a0), C3(0xffc21a), C3(0xff7a1a)];
@@ -1118,8 +1169,8 @@ function updateKart(k, inp, dt) {
       const px = k.x - fx * 1.75 + rx * side * 0.45, pz = k.z - fz * 1.75 + rz * side * 0.45, py = k.y + 0.62;
       // cœur blanc collé au pot
       spawnParticle(px, py, pz, { size: 0.42 * big, size1: 0.3, life: 0.05, g: 0, vx: vx, vz: vz, cols });
-      // flamme : suit le kart (85 % de sa vitesse) et file vers l'arrière, en grossissant
-      for (let j = 0; j < 3; j++) {
+      // quelques braises qui s'échappent des flammes
+      for (let j = 0; j < 1; j++) {
         const back = j * 0.35, jit = () => (Math.random() - 0.5) * 1.2;
         spawnParticle(px - fx * back, py, pz - fz * back, {
           size: (0.38 + Math.random() * 0.12) * big, size1: (0.85 + Math.random() * 0.25) * big, life: (0.18 + Math.random() * 0.07) * big,
@@ -1440,6 +1491,7 @@ function tick(now) {
   }
   updateCamera(dt);
   updateDriverSprites();
+  updateExhaustFlames();
   const rank = ranking();
   drawHud(rank);
 
