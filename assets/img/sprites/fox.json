@@ -31,6 +31,15 @@
   {
    "w": 312,
    "h": 343
+  },
+  {
+   "w": 269,
+   "h": 330
+  },
+  {
+   "w": 269,
+   "h": 330
   }
- ]
+ ],
+ "note": "0-7 tour complet (fox_turn_2) ; 8 dos nez l\u00e9g\u00e8rement \u00e0 droite (~20\u00b0, fox_rear_1 vue 3) ; 9 = miroir de 8 (nez l\u00e9g\u00e8rement \u00e0 gauche)"
 }

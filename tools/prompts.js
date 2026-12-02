@@ -116,6 +116,25 @@ JOBS.push(
     + 'CRUCIAL: every view is drawn at exactly the same scale and the same height, wheels on the same baseline in each row, wide empty gaps between views, nothing overlapping. '
     + `Background: ${KEY} only, no grid lines, no frame borders, no numbers, no text, no shadow.` + CSTYLE },
 );
+// vues intermédiaires arrière (02/12, « plus fluide ») : ±20° et ±65° entre les vues de fox_turn_2
+JOBS.push(
+  { id: 'fox_rear', ratio: '16:9', ref: 'fox_turn_2', prompt: 'Using the SAME fox character driving the SAME orange go-kart as the reference sprite sheet '
+    + '(identical design, colours, goggles, red scarf, fluffy white-tipped tail, flame stickers, same drawing scale), draw 4 NEW in-between views '
+    + 'of the kart driving AWAY from the viewer, in ONE ROW, left to right: '
+    + '1) seen from behind, the kart turned slightly so its nose points a little to the LEFT (about 20 degrees): we see the rear and a thin sliver of its right side '
+    + '2) nose pointing further to the LEFT (about 65 degrees): we see a lot of its right side and part of the rear '
+    + '3) seen from behind, nose pointing a little to the RIGHT (about 20 degrees): the rear and a thin sliver of its left side '
+    + '4) nose pointing further to the RIGHT (about 65 degrees): a lot of its left side and part of the rear. '
+    + 'In every view the driver sits inside the kart facing the same direction as the kart, both paws on the steering wheel, we see the back of his head, ears and tail. '
+    + 'CRUCIAL: all 4 views at exactly the same scale and height as the reference views, wheels on one baseline, wide empty gaps, nothing overlapping. '
+    + `Background: ${KEY} only, no grid lines, no frame borders, no numbers, no text, no shadow.` + CSTYLE },
+);
+// effets (02/12) : bouffée de fumée de dérapage (détourée, teintée en jeu)
+JOBS.push(
+  { id: 'fx_smoke', ratio: '1:1', prompt: 'Single 2D game visual effect sprite: ONE fluffy cartoon tire-smoke puff cloud, made of a few round billowy bubbles '
+    + 'merged together, pure white with soft light grey and pale blue-grey cel shading on its lower side, thick soft shapes, no outline or a very thin '
+    + `light grey outline, centered with empty space around it. Background: ${KEY} only, no ground, no shadow.` + CSTYLE },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

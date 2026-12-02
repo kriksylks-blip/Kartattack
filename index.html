@@ -524,7 +524,9 @@ const player = karts.find(k => k.isPlayer);
 // vue n : 0 face, 1 trois-quarts avant (nez à gauche), 2 profil (nez à gauche), 3 trois-quarts arrière (nez à gauche),
 // 4 dos, 5 trois-quarts arrière (nez à droite), 6 profil (nez à droite), 7 trois-quarts avant (nez à droite)
 const DRIVERS = {
-  fox: { dims: [[244, 326], [302, 330], [366, 332], [304, 335], [254, 327], [332, 334], [356, 341], [312, 343]], ppu: 75 },        // ppu : pixels par mètre (le kart de face fait ~3,2 m de large)
+  // 0-7 : tour complet tous les 45° ; 8 : dos, nez légèrement à droite (~20°) ; 9 : son miroir (nez légèrement à gauche)
+  fox: { dims: [[244, 326], [302, 330], [366, 332], [304, 335], [254, 327], [332, 334], [356, 341], [312, 343], [269, 330], [269, 330]],
+    ppu: 95 },        // ppu : pixels par mètre (le kart de face fait ~2,6 m de large)
 };
 for (const [name, d] of Object.entries(DRIVERS)) d.tex = d.dims.map((_, n) => loadTex(`sprites/${name}_${n}.png`, false));
 // ombre ronde sous chaque kart
@@ -548,16 +550,24 @@ setDriver(player, 'fox');
 function updateDriverSprites() {
   for (const k of karts) {
     if (!k.sprite) continue;
-    const vis = k.heading + k.body.rotation.y;
+    // le sprite pivote un peu vers le virage dès qu'on braque (≈ 20° braquage à fond), en plus du dérapage
+    const vis = k.heading + k.body.rotation.y - k.steerVis * 0.36;
     const toKart = Math.atan2(k.x - camera.position.x, k.z - camera.position.z);
-    const steps = Math.round(angDiff(vis, toKart) / (Math.PI / 4));
-    const n = ((4 - steps) % 8 + 8) % 8;
+    // 16 directions : une vue tous les 22,5° juste derrière le kart, tous les 45° ailleurs
+    let s16 = Math.round(angDiff(vis, toKart) / (Math.PI / 8));
+    let n;
+    if (s16 === 1) n = 9;                                   // nez légèrement à gauche
+    else if (s16 === -1) n = 8;                             // nez légèrement à droite
+    else {
+      if (s16 % 2) s16 -= Math.sign(s16);                   // pas de vue intermédiaire ici : on prend la plus proche côté arrière
+      n = ((4 - s16 / 2) % 8 + 8) % 8;
+    }
     const [w, h] = k.driver.dims[n];
     if (k.sprite.material.map !== k.driver.tex[n]) k.sprite.material.map = k.driver.tex[n];
     k.sprite.scale.set(w / k.driver.ppu, h / k.driver.ppu, 1);
     // penché dans les virages, salto quand il est boxé
     const flip = k.flipT > 0 ? (1 - k.flipT / 0.7) * Math.PI * 2 : 0;
-    k.sprite.material.rotation = -k.steerVis * 0.06 + flip;
+    k.sprite.material.rotation = -k.steerVis * 0.11 + flip;
     k.shadow.scale.setScalar(Math.max(0.4, 1 - k.hop * 0.08));
   }
 }
