@@ -866,6 +866,57 @@ function updateSparks(dt) {
   }
 }
 
+// ---------------------------------------------------------------- fumée de dérapage, poussière, traces de pneus
+const SMOKE_TEX = [loadTex('fx_smoke_1.png', false), loadTex('fx_smoke_2.png', false)];   // bouffées cartoon (Flow)
+const smokes = [];
+for (let n = 0; n < 220; n++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: SMOKE_TEX[n % 2], transparent: true, depthWrite: false }));
+  sp.visible = false; sp.renderOrder = 2; scene.add(sp); smokes.push({ sp, life: 0 });
+}
+let smokeI = 0;
+function spawnSmoke(x, y, z, o) {
+  const p = smokes[smokeI++ % smokes.length];
+  p.sp.visible = true; p.sp.position.set(x, y, z);
+  p.sp.material.color.set(o.color ?? 0xffffff); p.sp.material.rotation = Math.random() * 6.28;
+  Object.assign(p, { life: o.life, life0: o.life, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0,
+    s0: o.size, s1: o.size1, a0: o.alpha ?? 0.85, spin: (Math.random() - 0.5) * 2 });
+  p.sp.scale.set(0.01, 0.01, 1); p.sp.material.opacity = 0;
+}
+function updateSmoke(dt) {
+  for (const p of smokes) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.sp.visible = false; continue; }
+    const t = 1 - p.life / p.life0, damp = Math.pow(0.2, dt);
+    p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.sp.position.z += p.vz * dt;
+    p.vx *= damp; p.vz *= damp;
+    const sz = lerp(p.s0, p.s1, 1 - Math.pow(1 - t, 2));      // gonfle vite puis ralentit
+    p.sp.scale.set(sz * 1.25, sz, 1);
+    p.sp.material.rotation += p.spin * dt;
+    p.sp.material.opacity = p.a0 * (t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85);
+  }
+}
+// traces de pneus : petits rubans sombres posés sur la route, qui s'effacent
+const skidGeo = new THREE.PlaneGeometry(0.42, 1); skidGeo.rotateX(-Math.PI / 2);
+const skids = [];
+for (let n = 0; n < 360; n++) {
+  const m = new THREE.Mesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x15151a, transparent: true, opacity: 0, depthWrite: false }));
+  m.visible = false; m.renderOrder = -1; scene.add(m); skids.push({ m, t: 0 });   // dessinées avant la fumée
+}
+let skidI = 0;
+function addSkid(x, y, z, heading, len) {
+  const s = skids[skidI++ % skids.length];
+  s.m.visible = true; s.m.position.set(x, y + 0.04, z); s.m.rotation.y = heading; s.m.scale.z = len; s.t = 5;
+}
+function updateSkids(dt) {
+  for (const s of skids) {
+    if (s.t <= 0) continue;
+    s.t -= dt;
+    s.m.material.opacity = 0.42 * Math.min(1, s.t / 2);
+    if (s.t <= 0) s.m.visible = false;
+  }
+}
+
 // ---------------------------------------------------------------- physique d'un kart
 const NOINPUT = { steer: 0, accel: false, brake: false, drift: false, driftPressed: false, itemPressed: false };
 function updateKart(k, inp, dt) {
@@ -980,6 +1031,31 @@ function updateKart(k, inp, dt) {
       const wx = k.x - fx * 1.1 + rx * side, wz = k.z - fz * 1.1 + rz * side;
       spawnSpark(wx, k.y + 0.25, wz, mat, size, -fx * 4 + (Math.random() - .5) * 4, 3 + Math.random() * 3, -fz * 4 + (Math.random() - .5) * 4, 0.25);
     }
+  }
+  // fumée et traces pendant le dérapage (teintée par la charge du turbo), poussière hors piste
+  if (k.hop === 0 && sp > 8) {
+    const onRoad = Math.abs(k.lat) <= CFG.roadHalf + CFG.curbW;
+    for (const side of [-1, 1]) {
+      const wx = k.x - fx * 1.05 + rx * side * 0.95, wz = k.z - fz * 1.05 + rz * side * 0.95;
+      if (k.drifting) {
+        if (onRoad) addSkid(wx, k.groundY, wz, Math.atan2(vx, vz), sp * 0.0185 + 0.15);   // suit la vraie trajectoire de glisse
+        if (Math.random() < (onRoad ? 0.55 : 0.3)) {
+          const tint = k.driftCharge >= 2.2 ? 0xffd2a8 : k.driftCharge >= 1.0 ? 0xc8e2ff : 0xffffff;
+          spawnSmoke(wx + (Math.random() - 0.5) * 0.4, k.groundY + 0.35, wz + (Math.random() - 0.5) * 0.4, {
+            color: onRoad ? tint : 0xc9ab78, size: 0.5, size1: onRoad ? 1.7 + Math.random() * 0.8 : 1.3, life: 0.55 + Math.random() * 0.2,
+            vx: -fx * 4 - rx * side * 2.5 * k.driftDir + (Math.random() - 0.5) * 2, vy: 1.4 + Math.random(), vz: -fz * 4 - rz * side * 2.5 * k.driftDir + (Math.random() - 0.5) * 2,
+            alpha: onRoad ? 0.8 : 0.5 });
+        }
+      } else if (!onRoad && Math.random() < 0.1) {
+        // hors piste : petits nuages de terre et d'herbe
+        spawnSmoke(wx, k.groundY + 0.3, wz, { color: Math.random() < 0.5 ? 0xc9ab78 : 0x9fbf6a, size: 0.4, size1: 1.2,
+          life: 0.45, vx: -fx * 3, vy: 1.4, vz: -fz * 3, alpha: 0.5 });
+      }
+    }
+  }
+  // gros nuage quand le kart part en vrille
+  if (k.spinT > 0 && k.hop === 0 && Math.random() < 0.3) {
+    spawnSmoke(k.x, k.groundY + 0.4, k.z, { size: 0.8, size1: 2.4, life: 0.7, vx: (Math.random() - 0.5) * 6, vy: 1.5, vz: (Math.random() - 0.5) * 6 });
   }
   if (k.boostT > 0) {
     const cols = FLAME[k.boostKind] || FLAME.item;
@@ -1290,6 +1366,8 @@ function tick(now) {
   }
 
   updateSparks(dt);
+  updateSmoke(dt);
+  updateSkids(dt);
   for (const f of floaters) f.s.position.y = f.y + Math.sin(now / 1500 + f.ph) * 3;
   // pales des moulins : sur le moyeu, un peu devant la tour (côté caméra), et qui tournent
   for (const w of mills) {

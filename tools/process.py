@@ -24,6 +24,8 @@ PICK = {
     'spr_castle': 2, 'spr_mill': 1, 'spr_chapel': 2, 'spr_sails': 1,
     'spr_portal': 1, 'tex_tunnel': 2,
 }
+# effets : toutes les variantes sont gardées (fx_<nom>_<n>.png)
+FX = {'fx_smoke': [1, 2]}
 raw = lambda k: Image.open(os.path.join(RAW, f'{k}_{PICK[k]}.jpg')).convert('RGB')
 
 
@@ -93,6 +95,12 @@ for k in PICK:
             m = min(im.size); im = im.crop((0, 0, m, m)).resize((512, 512), Image.LANCZOS)
         im.save(os.path.join(OUT, k + '.jpg'), quality=88)
         meta[k] = {'w': im.width, 'h': im.height}
+
+for k, vs in FX.items():
+    for v in vs:
+        im = unmagenta(Image.open(os.path.join(RAW, f'{k}_{v}.jpg')).convert('RGB'), 256)
+        im.save(os.path.join(OUT, f'{k}_{v}.png'), optimize=True)
+        meta[f'{k}_{v}'] = {'w': im.width, 'h': im.height}
 
 # panorama : A + B, fondus aux raccords (A->B au milieu, B->A au bord, pour boucler)
 A, B = raw('pano_a'), raw('pano_b')
