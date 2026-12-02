@@ -22,7 +22,7 @@ Prototype sans textures : circuit en 3D simple, décors en sprites 2D, dérapage
 | Pause | Échap | Start | II |
 | Son / musique | M / N | | |
 
-Saute avec la touche de dérapage, garde-la enfoncée et braque : le dérapage part dès que tu tournes. Le tenir un turbo : bleu après ~1 s, orange après ~2 s, déclenché au relâchement.
+Saute avec la touche de dérapage, garde-la enfoncée et braque : le dérapage part dès que tu tournes. Plus tu le tiens, plus le turbo est fort : bleu après ~1 s, orange après ~2 s, déclenché au relâchement.
 
 ## Suite prévue
 
