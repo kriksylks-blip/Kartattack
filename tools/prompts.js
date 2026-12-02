@@ -65,6 +65,20 @@ JOBS.push(
   { id: 'tex_tunnel', ratio: '1:1', prompt: SIDE('the inside wall of an old mountain tunnel: rough grey and brown stone blocks of different sizes laid in mortar, a few small cracks and patches of moss, evenly lit.') },
   { id: 'spr_portal', ratio: '16:9', prompt: `2D game asset, strictly front view, flat orthographic, no perspective: the stone entrance portal of a road tunnel dug into a grassy mountainside, a wide and low semi-elliptical arch made of big carved grey stone blocks with a keystone, grass, rocks and a few small pine trees on top of the portal, the portal is much WIDER than tall. The opening of the arch and everything around the portal is ${KEY}: the arch opening is completely empty and filled with ${KEY}, no road, no ground at the bottom.` + STYLE },
 );
+// ---------- pilotes (02/12) : propositions pour le kart principal, mignon / chibi, personnages ORIGINAUX
+const CSTYLE = ' Modern 2D animated-film style matching a cozy cartoon racing game: flat vector colour shapes with soft cel shading and subtle gradients, '
+  + 'rich saturated colours, crisp clean edges, warm sunny light. Original character design, not based on any existing franchise. No text, no letters, no logos.';
+const CHAR = d => `Character design concept for an original cute kart racing video game: ${d} Chibi proportions with a big round head and a small body, `
+  + `big expressive shiny eyes, soft rounded shapes, joyful confident expression, both hands on the steering wheel, `
+  + `three-quarter front view of the whole kart and driver, plain soft light grey background, no ground.` + CSTYLE;
+JOBS.push(
+  { id: 'c_fox', ratio: '1:1', prompt: CHAR('a chubby little fox cub racer with huge fluffy ears and a big fluffy tail, aviator goggles on its forehead and a red scarf, driving a small round orange go-kart with flame stickers.') },
+  { id: 'c_bunny', ratio: '1:1', prompt: CHAR('a round soft mochi-like white bunny with long floppy ears sticking out of a tiny red racing helmet, rosy cheeks, driving a small round strawberry-pink go-kart with a little spoiler.') },
+  { id: 'c_kid', ratio: '1:1', prompt: CHAR('a chibi kid racer wearing an oversized round blue helmet with a yellow star, big goggles and a red racing jumpsuit, driving a small chunky red and white go-kart.') },
+  { id: 'c_dragon', ratio: '1:1', prompt: CHAR('a tiny chubby green baby dragon with stubby little wings, one small horn and a yellow bandana, driving a small leaf-green go-kart with a big shiny exhaust pipe.') },
+  { id: 'c_robot', ratio: '1:1', prompt: CHAR('a small round cute robot with a big glowing screen as a face showing happy pixel eyes, a little antenna with a ball on top, driving a small metallic yellow go-kart with blue lights.') },
+  { id: 'c_cat', ratio: '1:1', prompt: CHAR('a chubby black and white cat with a racing cap worn backwards, fingerless gloves and a cheeky grin, driving a small purple go-kart with lightning stickers.') },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

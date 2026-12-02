@@ -528,7 +528,7 @@ function placeOnGrid() {
       heading: YAW[idx], speed: 0, vh: 0, hop: 0, wantDrift: false,
       drifting: false, driftDir: 0, driftCharge: 0, boostT: 0, boostKind: '', spinT: 0, item: null, immuneT: 0,
       idx, prevIdx: idx, lap: 0, cp: true, finished: false, finishTime: 0, lat, speedMul: 1, steerVis: 0,
-      punch: null, kvx: 0, kvz: 0,
+      punch: null, kvx: 0, kvz: 0, flipT: 0, dizzyT: 0,
     });
     k.body.rotation.set(0, 0, 0);
     k.ai.itemT = 2 + Math.random() * 3;
@@ -608,9 +608,10 @@ function useItem(k, back = false) {
 }
 // ---------------------------------------------------------------- gant de boxe à ressort
 const PUNCH = { reach: 14, out: 0.12, hold: 0.12, back: 0.22 };   // portée (m) et durées (s)
+const _gv = new THREE.Vector3();
 function makeGlove() {
   const g = new THREE.Group();
-  const red = lambert(0xd42020), white = lambert(0xf4f4f4);
+  const red = new THREE.MeshPhongMaterial({ color: 0xe01818, shininess: 90, specular: 0xffffff }), white = lambert(0xf4f4f4);
   const fist = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10), red); fist.scale.set(1, 0.85, 1.15); g.add(fist);
   const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), red); thumb.position.set(0.7, 0.15, 0.15); g.add(thumb);
   const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.7, 14), white); cuff.rotation.x = Math.PI / 2; cuff.position.z = -1.05; g.add(cuff);
@@ -626,25 +627,51 @@ function makeGlove() {
   const holder = new THREE.Group(); holder.add(g, spring, rodHolder);
   return { holder, glove: g, spring, springPts, rod: rodHolder };
 }
-// bulle « POW ! » façon bande dessinée
-const powTex = canvasTex(256, 256, (c) => {
-  const pts = 14; c.beginPath();
-  for (let n = 0; n < pts * 2; n++) {
-    const a = n / (pts * 2) * Math.PI * 2, r = n % 2 ? 70 : 122;
-    c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
-  }
-  c.closePath(); c.fillStyle = '#ffd61f'; c.fill(); c.lineWidth = 9; c.strokeStyle = '#d0201a'; c.stroke();
-  c.font = 'bold 64px "Trebuchet MS", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.lineWidth = 10; c.strokeStyle = '#111'; c.strokeText('POW!', 128, 132); c.fillStyle = '#ff3b1f'; c.fillText('POW!', 128, 132);
-});
+// bulles façon bande dessinée : plusieurs mots, tirés au hasard
+function wordTex(word, fill, stroke) {
+  return canvasTex(256, 256, (c) => {
+    const pts = 14; c.beginPath();
+    for (let n = 0; n < pts * 2; n++) {
+      const a = n / (pts * 2) * Math.PI * 2, r = n % 2 ? 72 : 124;
+      c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
+    }
+    c.closePath(); c.fillStyle = fill; c.fill(); c.lineWidth = 9; c.strokeStyle = stroke; c.stroke();
+    const size = word.length > 4 ? 50 : 64;
+    c.font = `bold ${size}px "Trebuchet MS", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 10; c.strokeStyle = '#111'; c.strokeText(word, 128, 132); c.fillStyle = '#ffffff'; c.fillText(word, 128, 132);
+  });
+}
+const WORDS = [wordTex('POW!', '#ffd61f', '#d0201a'), wordTex('BAM!', '#ff5a2a', '#7a1010'),
+  wordTex('BOOM!', '#44c8ff', '#1a3a9a'), wordTex('KAPOW!', '#ff4fb0', '#6a1050')];
 const pows = [];
 for (let n = 0; n < 4; n++) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: powTex, transparent: true, depthTest: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: WORDS[0], transparent: true, depthTest: false }));
   sp.visible = false; sp.renderOrder = 10; scene.add(sp); pows.push({ sp, t: 1 });
 }
+// anneau d'onde de choc
+const ringTex = canvasTex(128, 128, (c) => {
+  const g = c.createRadialGradient(64, 64, 30, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+});
+const rings = [];
+for (let n = 0; n < 4; n++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff1b0 }));
+  sp.visible = false; scene.add(sp); rings.push({ sp, t: 1 });
+}
+// étoiles de vertige au-dessus du kart touché
+const starTex = canvasTex(64, 64, (c) => {
+  c.beginPath();
+  for (let n = 0; n < 10; n++) { const a = -Math.PI / 2 + n * Math.PI / 5, r = n % 2 ? 12 : 29; c.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  c.closePath(); c.fillStyle = '#ffe14a'; c.fill(); c.lineWidth = 4; c.strokeStyle = '#c07a00'; c.stroke();
+});
+const starMat = new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false });
+let hitStop = 0, camShake = 0;   // arrêt sur image et tremblement de caméra
 let powI = 0;
 function showPow(x, y, z) {
   const p = pows[powI++ % pows.length]; p.t = 0; p.sp.visible = true; p.sp.position.set(x, y, z);
+  p.sp.material.map = WORDS[Math.floor(Math.random() * WORDS.length)]; p.sp.material.rotation = (Math.random() - 0.5) * 0.5;
+  const r = rings[powI % rings.length]; r.t = 0; r.sp.visible = true; r.sp.position.set(x, y - 1, z);
   const stars = [C3(0xffffff), C3(0xfff3a0), C3(0xffc21a), C3(0xff6a1a)];
   for (let n = 0; n < 14; n++) {
     const a = Math.random() * Math.PI * 2, v = 6 + Math.random() * 8;
@@ -659,6 +686,27 @@ function updatePows(dt) {
     p.sp.scale.set(5.5 * pop, 5.5 * pop, 1);
     p.sp.material.opacity = p.t < 0.7 ? 1 : 1 - (p.t - 0.7) / 0.3;
     if (p.t >= 1) p.sp.visible = false;
+  }
+  for (const r of rings) {
+    if (r.t >= 1) continue;
+    r.t += dt / 0.35;
+    const sz = 2 + r.t * 16; r.sp.scale.set(sz, sz, 1); r.sp.material.opacity = 1 - r.t;
+    if (r.t >= 1) r.sp.visible = false;
+  }
+  // étoiles qui tournent au-dessus des karts sonnés
+  for (const k of karts) {
+    const on = k.dizzyT > 0;
+    if (on) k.dizzyT -= dt;
+    if (!k.stars && on) {
+      k.stars = [0, 1, 2].map(() => { const s = new THREE.Sprite(starMat); s.scale.set(0.9, 0.9, 1); scene.add(s); return s; });
+    }
+    if (!k.stars) continue;
+    k.stars.forEach((s, n) => {
+      s.visible = on;
+      if (!on) return;
+      const a = performance.now() / 180 + n * Math.PI * 2 / 3;
+      s.position.set(k.x + Math.cos(a) * 1.3, k.y + 2.9 + Math.sin(a * 2) * 0.15, k.z + Math.sin(a) * 1.3);
+    });
   }
 }
 // animation du coup et touches
@@ -684,6 +732,13 @@ function updatePunches(dt) {
       gl.springPts[n * 3 + 2] = z0 + (z1 - z0) * t;
     }
     gl.spring.geometry.attributes.position.needsUpdate = true;
+    // gant qui s'écrase un peu en partant, et traînée blanche pendant l'aller
+    const squash = pu.t < T1 ? 1 + 0.25 * Math.sin(pu.t / T1 * Math.PI) : 1;
+    gl.glove.scale.set(1.6 / Math.sqrt(squash), 1.6 / Math.sqrt(squash), 1.6 * squash);
+    if (pu.t < T1) {
+      gl.glove.getWorldPosition(_gv);
+      spawnParticle(_gv.x, _gv.y, _gv.z, { size: 1.4, size1: 0.3, life: 0.16, g: 0, cols: [C3(0xffffff), C3(0xffffff), C3(0xffe0c0), C3(0xff8080)] });
+    }
     // touches pendant l'aller et le maintien : tout kart proche du segment kart -> gant
     if (pu.t < T2) {
       const fx = Math.sin(k.heading) * d, fz = Math.cos(k.heading) * d;
@@ -697,7 +752,10 @@ function updatePunches(dt) {
           o.vh = 13; o.hop = Math.max(o.hop, 0.01); o.spinT = 1.4; o.speed *= 0.25;
           o.drifting = false; o.driftCharge = 0; o.boostT = 0; o.wantDrift = false;
           o.kvx += fx * 26 + fz * sideSign * 10; o.kvz += fz * 26 - fx * sideSign * 10;
+          o.flipT = 0.7; o.dizzyT = 2.2;                    // salto, puis étoiles de vertige
           showPow(o.x, o.y + 2.5, o.z);
+          hitStop = 0.09;                                     // arrêt sur image
+          if (k.isPlayer || o.isPlayer) camShake = 0.7;
           if (k.isPlayer || o.isPlayer) { sfx(95, 0.22, 'square', 0.18); sfx(60, 0.35, 'sawtooth', 0.12); }
         }
       }
@@ -858,6 +916,7 @@ function updateKart(k, inp, dt) {
   k.group.rotation.y = k.heading;
   const along = Math.cos(k.heading - YAW[k.seg]);
   k.body.rotation.x = -Math.atan(k.slope * along);
+  if (k.flipT > 0) { k.flipT -= dt; k.body.rotation.x = -(1 - Math.max(0, k.flipT) / 0.7) * Math.PI * 2; }
   if (k.spinT <= 0) k.body.rotation.y = lerp(k.body.rotation.y, k.drifting ? -k.driftDir * 0.42 : 0, 1 - Math.pow(0.0005, dt));
   k.body.rotation.z = -k.steerVis * 0.07 * Math.min(1, sp / 20);
 
@@ -1077,6 +1136,10 @@ function updateCamera(dt, snap = false) {
   if (snap) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.0004, dt));
   camera.lookAt(k.x + fx * 5, k.groundY + 1.6, k.z + fz * 5);
   const fov = 65 + (k.boostT > 0 ? 7 : 0);
+  if (camShake > 0) {   // tremblement après un coup de gant
+    camShake = Math.max(0, camShake - dt * 1.6);
+    camera.position.x += (Math.random() - 0.5) * camShake * 1.4; camera.position.y += (Math.random() - 0.5) * camShake;
+  }
   if (k.boostT > 0) {   // petite vibration de la caméra
     camera.position.x += (Math.random() - 0.5) * 0.12; camera.position.y += (Math.random() - 0.5) * 0.08;
   }
@@ -1112,6 +1175,7 @@ function tick(now) {
   const dt = clamp((now - last) / 1000, 0, 0.05); last = now;   // jamais négatif (horloge de test en avance)
   const inp = playerInput();
   if (paused) { $('center').textContent = 'PAUSE'; renderer.render(scene, camera); return; }
+  if (hitStop > 0) { hitStop -= dt; if (!skipRender) renderer.render(scene, camera); return; }   // impact : tout se fige un instant
 
   if (state === 'countdown' && !assetsReady) {
     $('center').textContent = 'Chargement…';
