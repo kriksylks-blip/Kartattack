@@ -151,6 +151,31 @@ JOBS.push(
   { id: 'fx_flame_back', ratio: '1:1', prompt: FLAMEP(JET_BACK, ORANGE) },
   { id: 'fx_flame_back_blue', ratio: '1:1', prompt: FLAMEP(JET_BACK, BLUE) },
 );
+// décor en 3D (03/12) : matières des barrières en volume, façades des maisons du village, touffes d'herbe
+// (tout en 16:9 : les textures sont recadrées au centre et répétées en miroir dans le jeu)
+const FACADE = d => `Flat orthographic front elevation of a building facade for a cartoon kart racing game, seen perfectly straight on, `
+  + `no perspective, no vanishing lines, the wall fills the WHOLE image edge to edge: no sky, no ground, no street, no roof visible, `
+  + `the facade is cut flat at all four image borders: ${d}` + STYLE;
+JOBS.push(
+  { id: 'tex_wood2', ratio: '16:9', prompt: TEX('weathered warm brown wooden planks running horizontally, visible wood grain, a few knots and nail heads, thin dark gaps between planks.') },
+  { id: 'tex_hay', ratio: '16:9', prompt: TEX('golden dry straw hay, densely packed long strands mostly running in the same direction, a few lighter and darker strands.') },
+  { id: 'tex_roof', ratio: '16:9', prompt: TEX('red-brown clay roof tiles in regular overlapping rows, slightly varied tile colours, a little moss.') },
+  { id: 'tex_plaster', ratio: '16:9', prompt: TEX('warm cream rough plaster wall with subtle soft stains and a few tiny cracks.') },
+  { id: 'fac_chalet', ratio: '16:9', prompt: FACADE('a two-storey alpine chalet: stone ground floor with a green wooden door and two windows, upper floor in warm wood with a long carved wooden balcony overflowing with red geraniums, windows with green shutters.') },
+  { id: 'fac_bakery', ratio: '16:9', prompt: FACADE('a cozy village bakery: ground floor with a big shop window full of bread and pastries under a red and white striped awning, a blue door, upper floor in pale yellow plaster with two windows with flower boxes.') },
+  { id: 'fac_inn', ratio: '16:9', prompt: FACADE('a half-timbered village inn: white plaster between dark brown timber beams, an arched wooden double door, small-paned windows with flower boxes, a wrought-iron hanging sign with a painted mug (no letters).') },
+  { id: 'fac_house', ratio: '16:9', prompt: FACADE('a pastel blue village house: three windows with white shutters on each floor, ivy climbing on one side, a little wooden door with a lantern, flower pots.') },
+  { id: 'spr_tuft', ratio: '16:9', prompt: SPRITE('one clump of tall wild meadow grass: thin green blades of several shades, some bent, a few seed heads.') },
+  { id: 'spr_flowers', ratio: '16:9', prompt: SPRITE('one small clump of wildflowers: white daisies, yellow buttercups and purple clover among green leaves.') },
+);
+// train du passage à niveau (03/12) : textures collées sur des blocs 3D
+const TRAIN = d => `Flat orthographic side elevation for a cartoon kart racing game, seen perfectly from the side, no perspective, `
+  + `the object fills the WHOLE image edge to edge, cut flat at all four borders, no sky, no ground, no rails: ${d}` + STYLE;
+JOBS.push(
+  { id: 'trn_loco_side', ratio: '16:9', prompt: TRAIN('the side of a cheerful red and cream vintage diesel locomotive body: long panel with round portholes, a cab window near one end, gold trim lines, rivets.') },
+  { id: 'trn_wagon_side', ratio: '16:9', prompt: TRAIN('the side of a green wooden passenger wagon: a row of six big windows with warm yellow light inside, gold trim lines, a door at each end.') },
+  { id: 'trn_loco_front', ratio: '16:9', prompt: TRAIN('the FRONT face of the same red and cream vintage diesel locomotive seen straight on: two big round headlights, a wide windscreen with two panes, a cow-catcher grille at the bottom, centered and filling the image height.') },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

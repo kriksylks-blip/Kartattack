@@ -23,6 +23,11 @@ PICK = {
     'bar_wood': 1, 'bar_tyres': 2, 'bar_hay': 1,  # pneus 1 (vus de face) refusés le 30/11
     'spr_castle': 2, 'spr_mill': 1, 'spr_chapel': 2, 'spr_sails': 1,
     'spr_portal': 1, 'tex_tunnel': 2,
+    # 03/12 : décor en volume (barrières, village, train) et touffes d'herbe
+    'tex_wood2': 1, 'tex_hay': 1, 'tex_roof': 2, 'tex_plaster': 2,
+    'fac_chalet': 1, 'fac_bakery': 1, 'fac_inn': 1, 'fac_house': 1,
+    'trn_loco_side': 2, 'trn_wagon_side': 2, 'trn_loco_front': 1,
+    'spr_tuft': 1, 'spr_flowers': 1,
 }
 # effets : toutes les variantes sont gardées (fx_<nom>_<n>.png)
 FX = {'fx_smoke': [1, 2], 'fx_flame_back': [1, 2], 'fx_flame_back_blue': [1, 2], 'fx_flame_side': [1, 2], 'fx_flame_side_blue': [1, 2]}
@@ -87,6 +92,11 @@ for k in PICK:
             t = h - 3
             while t > 0 and al[t - 1, mid]: t -= 1
             meta[k].update({'openL': round(l / w, 4), 'openR': round((r + 1) / w, 4), 'openTop': round(t / h, 4)})
+    elif k.startswith('fac_') or k.startswith('trn_'):
+        # façades et flancs du train : image entière, collée sur une face de bloc 3D
+        im = raw(k).resize((1024, 572), Image.LANCZOS)
+        im.save(os.path.join(OUT, k + '.jpg'), quality=86)
+        meta[k] = {'w': im.width, 'h': im.height}
     elif k.startswith('tex_'):
         im = raw(k)
         if k == 'tex_fence':

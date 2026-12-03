@@ -143,8 +143,8 @@ const CFG = {
   maxSpeed: 48, offroadMax: 22, boostSpeed: 68,
   accel: 30, brake: 55, reverseMax: 12,
   // braquage en dérapage (rad/s) : base = sans toucher, ± range = en serrant / en ouvrant
-  // avant : 1,35 au neutre, 1,9 en serrant, 0,8 en ouvrant
-  driftBase: 1.15, driftRange: 0.6,
+  // 03/12 : 1,3 en serrant (≈ virage normal), 0,8 au neutre, 0,3 en ouvrant : il sert à garder de la vitesse et charger le turbo
+  driftBase: 0.8, driftRange: 0.5,
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -321,7 +321,7 @@ const grassA = C(0x4fa83d), grassB = C(0x46993a), roadA = C(0x5a5a62), roadB = C
 const red = C(0xd8322a), white = C(0xf2f2f2), blue = C(0x2f5fd0), dirt = C(0x8a6a44), black = C(0x111111);
 
 const W1 = C(0xffffff), W2 = C(0xeeeeee);
-ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, i => shaded(W1, i), 0, N, { map: TX.grass, u: 14, v: 14 });
+ribbon(-CFG.grassHalf, CFG.grassHalf, -0.06, i => shaded(grassTint(P[i].x, P[i].z), i), 0, N, { map: TX.grass, u: 14, v: 14 });
 ribbon(-CFG.roadHalf, CFG.roadHalf, 0, i => shaded(Math.floor(i / 8) % 2 ? W1 : W2, i), 0, N, { map: TX.asphalt, u: 10, v: 10 });
 const curbIn = CFG.roadHalf, curbOut = CFG.roadHalf + CFG.curbW;
 ribbon(-curbOut, -curbIn, 0.02, i => shaded(Math.floor(i / 3) % 2 ? red : white, i));
@@ -337,6 +337,7 @@ for (const side of [-1, 1]) {
   wall(side * CFG.grassHalf, -3, -0.06, true, () => W1, { map: TX.dirt, len: 6, h: 6, world: true });
 }
 // barrières : clôture en bois dans les lignes droites, pneus ou foin (en alternance) dans les virages
+const BAR_SEGS = [];
 // len = hauteur × largeur/hauteur de l'image, pour ne pas déformer le motif
 const BARS = {
   wood: { map: TX.barWood, h: 2.0, len: 2.0 * 545 / 256, cutout: true },
@@ -353,11 +354,9 @@ const BARS = {
   for (let i = 1; i <= N; i++) {
     if (i < N && isTurn[i] === isTurn[start]) continue;
     const kind = isTurn[start] ? (turnNo++ % 2 ? 'hay' : 'tyres') : 'wood';
-    const b = BARS[kind];
     // pas de barrière dans le tunnel : la portion est coupée autour de lui
     const parts = TUN ? [[start, Math.min(i, TUN.a)], [Math.max(start, TUN.b), i]] : [[start, i]];
-    for (const [s0, s1] of parts) if (s1 > s0)
-      for (const side of [-1, 1]) wall(side * CFG.wallLat, -0.1, b.h, false, () => W1, b, s0, s1);
+    for (const [s0, s1] of parts) if (s1 > s0) BAR_SEGS.push({ kind, s0, s1 });
     start = i;
   }
 }
@@ -415,7 +414,7 @@ TX.groundGrass.repeat.set(8000 / 14, 8000 / 14);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000),
   new THREE.MeshLambertMaterial({ map: TX.groundGrass, color: 0xd6e6b8, fog: false }));
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.4;
+ground.position.y = -0.6;
 scene.add(ground);
 
 // ---------------------------------------------------------------- décor 2D (sprites)
@@ -468,12 +467,445 @@ function scatter(k, n, d1, d2, h1, h2, r, lowOnly = false, margin = 260) {
     if (t.d < d1 || t.d > d2 || !free(x, z, r)) continue;
     if (lowOnly && P[t.i].y > 1.2) continue;          // à côté d'un talus, l'objet serait enterré
     if (TUN && t.i >= TUN.a - 25 && t.i < TUN.b + 25 && t.d < TUNW / 2 + 12) continue;   // pas sur la colline du tunnel
-    out.push(addSprite(k, x, -0.4, z, rnd(h1, h2)));
+    out.push(addSprite(k, x, terrainH(x, z) - 0.25, z, rnd(h1, h2)));
     taken.push([x, z, r]);
     placed++;
   }
   return out;
 }
+// ================================================================ monde en volume (03/12) : relief, herbes, barrières 3D, village, train
+TX.wood2 = loadTex('tex_wood2.jpg'); TX.hay = loadTex('tex_hay.jpg'); TX.roof = loadTex('tex_roof.jpg'); TX.plaster = loadTex('tex_plaster.jpg');
+const FAC = ['chalet', 'bakery', 'inn', 'house'].map((n) => loadTex(`fac_${n}.jpg`, false));
+const TRN = { side: loadTex('trn_loco_side.jpg', false), wagon: loadTex('trn_wagon_side.jpg', false), front: loadTex('trn_loco_front.jpg', false) };
+TRN.wagon.wrapS = THREE.RepeatWrapping; TRN.wagon.repeat.x = 2;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const WT = { value: 0 };                                   // horloge partagée par les animations du décor (vent, drapeaux)
+// position et cap à une distance donnée le long du tracé (interpolés entre deux points)
+function atDist(s, lat, y) {
+  s = ((s % LEN) + LEN) % LEN;
+  let lo = 0, hi = N;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (D[m] <= s) lo = m; else hi = m; }
+  const i = lo, j = (i + 1) % N, t = (s - D[i]) / (D[i + 1] - D[i]);
+  return { p: ptAt(i, lat, y).lerp(ptAt(j, lat, y), t), yaw: YAW[i] + angDiff(YAW[j], YAW[i]) * t, i };
+}
+const cyc = (a, b) => { const d = Math.abs(a - b) % N; return Math.min(d, N - d); };   // écart d'indices sur la boucle
+function trackInfo(x, z, step = 3) {
+  let bd = Infinity, bi = 0;
+  for (let i = 0; i < N; i += step) { const dx = x - P[i].x, dz = z - P[i].z, d = dx * dx + dz * dz; if (d < bd) { bd = d; bi = i; } }
+  return { d: Math.sqrt(bd), i: bi, y: P[bi].y };
+}
+
+// ---------------------------------------------------------------- emplacements : village (ligne droite) et passage à niveau
+const straight = Array.from({ length: N }, (_, i) => Math.abs(angDiff(YAW[(i + 12) % N], YAW[(i - 12 + N) % N])) < 0.14);
+const nearTunnel = (i, pad) => TUN && cyc(i, (TUN.a + TUN.b) >> 1) < (TUN.b - TUN.a) / 2 + pad;
+const VIL = (() => {
+  // portion de 80 points (~150 m) la moins courbe, hors départ, tunnel et passage à niveau (les maisons suivent une courbe douce)
+  let best = null;
+  for (let a = 125; a < N - 100; a += 2) {
+    const b = a + 80;
+    if (TUN && (nearTunnel(a, 30) || nearTunnel(b, 30) || (a < TUN.a && b > TUN.b))) continue;
+    let bend = 0; for (let i = a; i < b; i++) bend += Math.abs(angDiff(YAW[i + 1], YAW[i]));
+    if (bend < 1.3 && (!best || bend < best.bend)) best = { a, b, bend };
+  }
+  return best;
+})();
+const inVillage = (i) => VIL && i >= VIL.a && i < VIL.b;
+// passage à niveau : la voie ferrée coupe le circuit à angle droit ; on cherche l'endroit où elle a le plus de place
+const RAIL = (() => {
+  let best = null;
+  for (let c = 130; c < N - 20; c += 5) {
+    if (!straight[c] || nearTunnel(c, 35) || (VIL && c > VIL.a - 35 && c < VIL.b + 35)) continue;
+    const clear = [-1, 1].map((sd) => {
+      for (let s = 30; s <= 420; s += 6) {
+        const x = P[c].x + S[c].x * s * sd, z = P[c].z + S[c].z * s * sd;
+        for (let i = 0; i < N; i += 3) if (cyc(i, c) > 40 && Math.hypot(x - P[i].x, z - P[i].z) < 34) return s;
+        if (TUN && Math.hypot(x - P[(TUN.a + TUN.b) >> 1].x, z - P[(TUN.a + TUN.b) >> 1].z) < 90) return s;
+      }
+      return 420;
+    });
+    const sc = Math.min(...clear);
+    if (!best || sc > best.sc) best = { c, sc, clear };
+  }
+  if (!best || best.sc < 90) return null;
+  const c = best.c, dx = S[c].x, dz = S[c].z;
+  const r = { c, ox: P[c].x, oz: P[c].z, y: P[c].y, dx, dz, Lm: best.clear[0] - 30, Lp: best.clear[1] - 30 };
+  r.ends = [[-1, r.Lm], [1, r.Lp]].map(([sd, L]) => ({ x: r.ox + dx * sd * L, z: r.oz + dz * sd * L, sd }));
+  return r;
+})();
+function railDist(x, z) {
+  const rx = x - RAIL.ox, rz = z - RAIL.oz, along = rx * RAIL.dx + rz * RAIL.dz, across = rx * RAIL.dz - rz * RAIL.dx;
+  return { along, across, d: along < -RAIL.Lm - 30 || along > RAIL.Lp + 30 ? 1e9 : Math.abs(across) };
+}
+
+// ---------------------------------------------------------------- relief : collines qui montent en s'éloignant de la piste
+const hills = (x, z) => 10 * (0.5 + 0.5 * Math.sin(x * 0.011 + 1.3) * Math.sin(z * 0.009 + 0.4))
+  + 6 * (0.5 + 0.5 * Math.sin(x * 0.023 - z * 0.017 + 2.1)) + 2.5 * Math.sin(x * 0.05 + 0.7) * Math.sin(z * 0.043 + 1.9);
+function terrainH(x, z, t = trackInfo(x, z)) {
+  let h = -0.4 + hills(x, z) * smooth(40, 230, t.d) + 1.4 * Math.sin(x * 0.08) * Math.sin(z * 0.07) * smooth(30, 70, t.d);
+  h = lerp(t.y - 0.3, h, smooth(27, 75, t.d));                       // au ras de la piste près d'elle (talus quand elle monte)
+  if (RAIL) {
+    const r = railDist(x, z);
+    h = lerp(RAIL.y - 0.35, h, smooth(6, 34, r.d));                    // couloir plat pour la voie ferrée
+    for (const e of RAIL.ends) {                                       // une colline au bout de la voie : le train y entre
+      const cx = e.x + RAIL.dx * e.sd * 38, cz = e.z + RAIL.dz * e.sd * 38, dd = Math.hypot(x - cx, z - cz);
+      h = Math.max(h, RAIL.y - 0.35 + 26 * Math.exp(-dd * dd / (2 * 15 * 15)) * smooth(32, 75, t.d));   // plus bas près de la piste
+    }
+  }
+  return h;
+}
+function grassTint(x, z) {                                             // prairie tachetée : zones plus claires, plus sombres, plus jaunes
+  const n1 = Math.sin(x * 0.031 + 0.5) * Math.sin(z * 0.027 + 1.7), n2 = Math.sin(x * 0.09 - z * 0.07) * 0.5;
+  const c = new THREE.Color(0xffffff);
+  c.multiplyScalar(0.9 + 0.12 * n1 + 0.05 * n2);
+  if (n1 > 0.35) c.lerp(new THREE.Color(0xfff0a0), (n1 - 0.35) * 0.6);   // touches de prairie fleurie
+  return c;
+}
+{
+  const M = 6, X0 = minX - 520, X1 = maxX + 520, Z0 = minZ - 520, Z1 = maxZ + 520;
+  const nx = Math.ceil((X1 - X0) / M), nz = Math.ceil((Z1 - Z0) / M);
+  const g = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0, nx, nz); g.rotateX(-Math.PI / 2); g.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
+  const pos = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(pos.count * 3);
+  for (let v = 0; v < pos.count; v++) {
+    const x = pos.getX(v), z = pos.getZ(v);
+    const edge = smooth(0, 90, Math.min(x - X0, X1 - x, z - Z0, Z1 - z));   // retombe à plat au bord, vers la prairie lointaine
+    pos.setY(v, lerp(-0.55, terrainH(x, z), edge));
+    uv.setXY(v, x / 14, z / 14);
+    const c = grassTint(x, z); col[v * 3] = c.r * 0.84; col[v * 3 + 1] = c.g * 0.9; col[v * 3 + 2] = c.b * 0.72;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const tex = loadTex('tex_grass.jpg');
+  const terrain = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
+  terrain.renderOrder = -1; scene.add(terrain);
+}
+
+// ---------------------------------------------------------------- barrières en volume
+const instanced = (geo, mat, list, colors) => {
+  const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), o = new THREE.Object3D();
+  list.forEach((t, n) => {
+    o.position.copy(t.p); o.rotation.set(t.rx || 0, t.yaw, t.rz || 0); o.scale.set(t.sx || 1, t.sy || 1, t.sz || 1); o.updateMatrix();
+    m.setMatrixAt(n, o.matrix);
+    if (colors) m.setColorAt(n, colors[n]);
+  });
+  m.count = list.length; scene.add(m); return m;
+};
+{
+  const posts = [], tyres = [], tyreCol = [], bales = [], baleCol = [];
+  const cuts = [];
+  if (VIL) cuts.push([VIL.a, VIL.b]);
+  if (RAIL) cuts.push([RAIL.c - 4, RAIL.c + 4]);
+  let segs = BAR_SEGS;
+  for (const [ca, cb] of cuts) segs = segs.flatMap((g) => [{ ...g, s1: Math.min(g.s1, ca) }, { ...g, s0: Math.max(g.s0, cb) }]);
+  for (const { kind, s0, s1 } of segs) {
+    if (s1 - s0 < 2) continue;
+    for (const side of [-1, 1]) {
+      const a = D[s0], b = D[s1];
+      if (kind === 'wood') {
+        // clôture : poteaux tous les 3 m, deux lisses épaisses
+        for (let s = a; s < b; s += 3) { const q = atDist(s, side * (CFG.wallLat + 0.2), 0.8); posts.push({ p: q.p, yaw: q.yaw + rnd(-0.04, 0.04) }); }
+        for (const [y0, y1] of [[0.5, 0.82], [1.1, 1.42]]) beam(side * CFG.wallLat, y0, y1, 0.16, s0, s1);
+      } else if (kind === 'tyres') {
+        // piles de 3 pneus, une rouge une blanche
+        let n = 0;
+        for (let s = a; s < b; s += 1.5, n++) {
+          const q = atDist(s, side * (CFG.wallLat + 0.6), 0);
+          for (let h = 0; h < 3; h++) {
+            tyres.push({ p: q.p.clone().add(new THREE.Vector3(0, 0.26 + h * 0.46, 0)), yaw: rnd(0, 6) });
+            tyreCol.push(new THREE.Color(n % 2 ? 0xe23a2e : 0xf2f2ee).multiplyScalar(h === 2 ? 1 : 0.92));
+          }
+        }
+      } else {
+        // bottes de foin : deux rangs, celui du haut décalé
+        for (const [y, off] of [[0.5, 0], [1.48, 1.1]]) for (let s = a + off; s < b - 1; s += 2.3) {
+          const q = atDist(s + 1.1, side * (CFG.wallLat + 0.6), y);
+          bales.push({ p: q.p, yaw: q.yaw + rnd(-0.06, 0.06) }); baleCol.push(new THREE.Color().setScalar(rnd(0.82, 1.05)));
+        }
+      }
+    }
+  }
+  const wood = new THREE.MeshLambertMaterial({ map: TX.wood2 });
+  instanced(new THREE.BoxGeometry(0.3, 1.7, 0.3), wood, posts);
+  const tg = new THREE.TorusGeometry(0.5, 0.23, 10, 20); tg.rotateX(Math.PI / 2);
+  instanced(tg, new THREE.MeshLambertMaterial({ color: 0xffffff }), tyres, tyreCol);
+  instanced(new THREE.BoxGeometry(1.05, 0.98, 2.2), new THREE.MeshLambertMaterial({ map: TX.hay }), bales, baleCol);
+}
+// lisse en bois : poutre avec face avant, face arrière et dessus
+function beam(lat, y0, y1, th, i0, i1) {
+  const pos = [], col = [], uv = [], tl = tileLen(2.6);
+  const faces = [[-th / 2, y0, -th / 2, y1], [th / 2, y0, th / 2, y1], [-th / 2, y1, th / 2, y1]];
+  for (let i = i0; i < i1; i++) {
+    const j = (i + 1) % N, ui = D[i] / tl, uj = D[i + 1] / tl;
+    for (const [la, ya, lb, yb] of faces) {
+      const s = Math.sign(lat) || 1;
+      const A = ptAt(i, lat + la * s, ya), B = ptAt(i, lat + lb * s, yb), C2 = ptAt(j, lat + la * s, ya), D2 = ptAt(j, lat + lb * s, yb);
+      const q = [[A, ui, 0], [B, ui, 0.16], [C2, uj, 0], [B, ui, 0.16], [D2, uj, 0.16], [C2, uj, 0]];
+      for (const [p, u, v] of q) { pos.push(p.x, p.y, p.z); col.push(1, 1, 1); uv.push(u, v); }
+    }
+  }
+  return meshFrom(pos, col, uv, TX.wood2);
+}
+
+// ---------------------------------------------------------------- herbes hautes et fleurs (plans croisés qui ondulent au vent)
+function clumps(texName, aspect, list) {
+  const pos = [], uv = [], sway = [];
+  for (const { p, h, r } of list) {
+    const w = h * aspect;
+    for (const a of [r, r + Math.PI / 2]) {
+      const cx = Math.cos(a) * w / 2, cz = Math.sin(a) * w / 2;
+      const v = [[-cx, 0, -cz, 0, 0, 0], [cx, 0, cz, 1, 0, 0], [cx, h, cz, 1, 1, 1], [-cx, 0, -cz, 0, 0, 0], [cx, h, cz, 1, 1, 1], [-cx, h, -cz, 0, 1, 1]];
+      for (const [x, y, z, u, vv, s] of v) { pos.push(p.x + x, p.y + y, p.z + z); uv.push(u, vv); sway.push(s); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('sway', new THREE.Float32BufferAttribute(sway, 1));
+  const mat = new THREE.MeshBasicMaterial({ map: loadTex(texName, false), alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, color: 0xe8e8e8 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = WT;
+    sh.vertexShader = 'attribute float sway; uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      `vec3 transformed = vec3(position);
+       float ph = position.x * 0.21 + position.z * 0.17;
+       transformed.x += sway * (sin(uTime * 2.1 + ph) * 0.16 + 0.08);
+       transformed.z += sway * cos(uTime * 1.7 + ph) * 0.1;`);
+  };
+  mat.customProgramCacheKey = () => 'clump';
+  const m = new THREE.Mesh(g, mat); scene.add(m); return m;
+}
+{
+  const tufts = [], flowers = [];
+  const okIdx = (i) => !inTunnel(i) && !inVillage(i) && !(RAIL && cyc(i, RAIL.c) < 8);
+  for (let s = 0; s < LEN; s += 1.6) for (const side of [-1, 1]) {
+    const lat = side * rnd(12.6, 25.2), q = atDist(s + rnd(0, 1.5), lat, -0.06);
+    if (!okIdx(q.i) || Math.random() < 0.35) continue;
+    (Math.random() < 0.27 ? flowers : tufts).push({ p: q.p, h: rnd(0.8, 1.5), r: rnd(0, 3) });
+  }
+  for (let n = 0; n < 1400; n++) {
+    const x = rnd(minX - 160, maxX + 160), z = rnd(minZ - 160, maxZ + 160), t = trackInfo(x, z, 6);
+    if (t.d < 30 || t.d > 170) continue;
+    if (RAIL && railDist(x, z).d < 6) continue;
+    (Math.random() < 0.3 ? flowers : tufts).push({ p: new THREE.Vector3(x, terrainH(x, z) - 0.05, z), h: rnd(1, 1.9), r: rnd(0, 3) });
+  }
+  clumps('spr_tuft.png', 475 / 420, tufts); clumps('spr_flowers.png', 607 / 420, flowers);
+}
+
+// ---------------------------------------------------------------- village : maisons en blocs, façades Flow, toits, cheminées qui fument, guirlandes
+const chimneys = [], garlands = [];
+if (VIL) {
+  const plaster = new THREE.MeshLambertMaterial({ map: TX.plaster });
+  const roofMat = new THREE.MeshLambertMaterial({ map: TX.roof, side: THREE.DoubleSide });
+  const facMats = FAC.map((t) => new THREE.MeshLambertMaterial({ map: t }));
+  const W = 16, H = 8.9, DEP = 10;
+  // trottoir pavé + bordure entre la piste et les maisons
+  for (const side of [-1, 1]) {
+    ribbon(side * curbOut, side * 29.5, 0.03, (i) => (i % 2 ? C(0xd8cfc0) : C(0xcfc5b4)), VIL.a, VIL.b);
+    wall(side * CFG.wallLat, 0, 0.35, false, () => C(0xb9b2a6), null, VIL.a, VIL.b);
+  }
+  let houseN = 0;
+  for (const side of [-1, 1]) {
+    for (let s = D[VIL.a] + 1; s + W < D[VIL.b]; s += W + rnd(0.6, 2.2)) {
+      const q = atDist(s + W / 2, side * (30 + DEP / 2), 0);
+      if (trackInfo(q.p.x, q.p.z).d < 28) continue;                       // trop près d'une autre partie du circuit
+      const g = new THREE.Group(); g.position.set(q.p.x, P[q.i].y - 0.3, q.p.z); g.rotation.y = q.yaw;
+      const fm = facMats[houseN++ % facMats.length];
+      // repère local : z = sens de la piste, +x = vers -S ; la façade regarde la piste
+      const mats = side > 0 ? [fm, plaster, plaster, plaster, plaster, plaster] : [plaster, fm, plaster, plaster, plaster, plaster];
+      const body = new THREE.Mesh(new THREE.BoxGeometry(DEP, H, W), mats); body.position.y = H / 2; g.add(body);
+      // toit à deux pans (faîtage dans le sens de la piste), avec débord
+      const rh = 4.2, ov = 0.9, hx = DEP / 2 + ov, hz = W / 2 + ov;
+      const rg = new THREE.BufferGeometry();
+      const rp = [-hx, H - 0.3, -hz, 0, H + rh, -hz, -hx, H - 0.3, hz, 0, H + rh, -hz, 0, H + rh, hz, -hx, H - 0.3, hz,
+        hx, H - 0.3, -hz, hx, H - 0.3, hz, 0, H + rh, -hz, 0, H + rh, -hz, hx, H - 0.3, hz, 0, H + rh, hz];
+      const ru = [0, 0, 0, 1, 2.2, 0, 0, 1, 2.2, 1, 2.2, 0, 0, 0, 2.2, 0, 0, 1, 0, 1, 2.2, 0, 2.2, 1];
+      rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2));
+      rg.computeVertexNormals(); g.add(new THREE.Mesh(rg, roofMat));
+      // pignons
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.Float32BufferAttribute([-DEP / 2, H, -W / 2, DEP / 2, H, -W / 2, 0, H + rh - 0.2, -W / 2,
+        DEP / 2, H, W / 2, -DEP / 2, H, W / 2, 0, H + rh - 0.2, W / 2], 3));
+      gg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 0.5, 0, 0, 1, 0, 0.5, 0.5], 2));
+      gg.computeVertexNormals(); g.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ map: TX.plaster, side: THREE.DoubleSide })));
+      // cheminée
+      const cz = rnd(-W / 3, W / 3), ch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3, 1.1), new THREE.MeshLambertMaterial({ color: 0x9a5a44 }));
+      ch.position.set(rnd(-1.5, 1.5), H + rh - 0.6, cz); g.add(ch);
+      scene.add(g); g.updateMatrixWorld();
+      chimneys.push({ p: ch.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.6, 0)), t: rnd(0, 1) });
+      taken.push([q.p.x, q.p.z, 12]);
+    }
+  }
+  // guirlandes de fanions en travers de la piste
+  const PEN = [0xe8342c, 0xffd23a, 0x2f8fe0, 0x3cb44b, 0xff8a1f, 0xf2f2f2];
+  for (let s = D[VIL.a] + 10; s < D[VIL.b] - 6; s += 22) {
+    const q = atDist(s, 0, 0), grp = new THREE.Group();
+    grp.position.set(q.p.x, P[q.i].y + 8.2, q.p.z); grp.rotation.order = 'YXZ'; grp.rotation.y = q.yaw;
+    const pos = [], col = [], span = 30;
+    const sag = (x) => -2.2 * (1 - (x / span) ** 2);
+    for (let x = -span + 0.8, n = 0; x < span - 0.8; x += 1.25, n++) {
+      const c = new THREE.Color(PEN[n % PEN.length]), y = sag(x);
+      pos.push(x - 0.45, y, 0, x + 0.45, sag(x + 0.45), 0, x, y - 1.1, 0);
+      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+    }
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    grp.add(new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    const lp = []; for (let x = -span; x <= span; x += 1) lp.push(new THREE.Vector3(x, sag(x), 0));
+    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp), new THREE.LineBasicMaterial({ color: 0x333333 })));
+    scene.add(grp); garlands.push({ g: grp, ph: rnd(0, 6) });
+  }
+}
+
+// ---------------------------------------------------------------- voie ferrée, passage à niveau et train
+const TRAIN = { state: 'idle', wait: 16, along: 0, dir: 1, speed: 30, cars: [], len: 0, closed: false, gateT: 0, bellT: 0 };
+if (RAIL) {
+  const yaw = Math.atan2(RAIL.dx, RAIL.dz), L = RAIL.Lm + RAIL.Lp + 60, mid = (RAIL.Lp - RAIL.Lm) / 2;
+  const at = (a, across, y) => new THREE.Vector3(RAIL.ox + RAIL.dx * a + RAIL.dz * across, RAIL.y + y, RAIL.oz + RAIL.dz * a - RAIL.dx * across);
+  // ballast, rails et traverses
+  const bal = new THREE.Mesh(new THREE.PlaneGeometry(4.4, L), new THREE.MeshLambertMaterial({ color: 0x8d8478 }));
+  bal.rotation.order = 'YXZ'; bal.rotation.set(-Math.PI / 2, yaw, 0); bal.position.copy(at(mid, 0, -0.22)); scene.add(bal);
+  const railMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a8 });
+  for (const ac of [-0.75, 0.75]) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, L), railMat); r.rotation.y = yaw; r.position.copy(at(mid, ac, 0.05)); scene.add(r);
+  }
+  const sl = [];
+  for (let a = -RAIL.Lm - 30; a < RAIL.Lp + 30; a += 0.9) if (Math.abs(a) > curbOut + 1) sl.push({ p: at(a, 0, -0.1), yaw: yaw + Math.PI / 2 });
+  instanced(new THREE.BoxGeometry(0.3, 0.14, 2.6), new THREE.MeshLambertMaterial({ map: TX.wood2, color: 0x8a7060 }), sl);
+  // planches entre les rails sur la chaussée
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 2 * curbOut + 2), new THREE.MeshLambertMaterial({ map: TX.wood2 }));
+  plank.rotation.y = yaw; plank.position.copy(at(0, 0, 0.035)); scene.add(plank);
+  // portails de tunnel aux deux bouts (le train y entre et en sort)
+  const pmat = new THREE.MeshLambertMaterial({ map: sprTex.portal, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide });
+  for (const e of RAIL.ends) {
+    const PW = 13 / (PORTAL.openR - PORTAL.openL), PH = PW * PORTAL.h / PORTAL.w;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), pmat);
+    m.position.set(e.x, RAIL.y + PH / 2 - 0.5, e.z); m.rotation.y = yaw; scene.add(m);
+    const oh = PH * (1 - PORTAL.openTop);
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(13, oh), new THREE.MeshBasicMaterial({ color: 0x0b0b0d }));
+    hole.position.set(e.x + RAIL.dx * e.sd * 0.6, RAIL.y + oh / 2 - 0.5, e.z + RAIL.dz * e.sd * 0.6); hole.rotation.y = yaw; scene.add(hole);
+  }
+  // barrières du passage à niveau (bras rayé rouge et blanc) et feux clignotants, des deux côtés de la voie
+  const stripe = canvasTex(256, 32, (g) => { for (let n = 0; n < 8; n++) { g.fillStyle = n % 2 ? '#e8342c' : '#f6f6f6'; g.fillRect(n * 32, 0, 32, 32); } });
+  const armMat = new THREE.MeshLambertMaterial({ map: stripe }), postMat = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
+  const crossMat = new THREE.MeshLambertMaterial({ map: stripe });
+  TRAIN.gates = []; TRAIN.lights = [];
+  for (const [ta, lat] of [[-6.5, -1], [6.5, 1]]) {
+    // poteau sur le bas-côté ; le bras couvre toute la chaussée quand il est baissé
+    // at(le long du rail = en travers de la piste, le long de la piste, hauteur)
+    const postPos = at(lat * (curbOut + 1.6), ta, 0);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 0.35), postMat); post.position.copy(postPos).add(new THREE.Vector3(0, 1.6, 0)); scene.add(post);
+    // croix de Saint-André
+    for (const r of [0.6, -0.6]) {
+      const cr = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.32, 0.08), crossMat);
+      cr.position.copy(postPos).add(new THREE.Vector3(0, 4.1, 0)); cr.rotation.order = 'YXZ'; cr.rotation.set(0, Math.atan2(RAIL.dz, -RAIL.dx), r); scene.add(cr);
+    }
+    // deux feux rouges
+    for (const k of [-0.45, 0.45]) {
+      const l = new THREE.Sprite(glow(0xff2a1a)); l.scale.set(1.3, 1.3, 1);
+      l.position.copy(postPos).add(new THREE.Vector3(0, 3.05, 0)).addScaledVector(new THREE.Vector3(RAIL.dx, 0, RAIL.dz), k);
+      l.position.addScaledVector(new THREE.Vector3(RAIL.dz, 0, -RAIL.dx), -Math.sign(ta) * 0.3); l.visible = false;
+      scene.add(l); TRAIN.lights.push({ l, k: k > 0 ? 1 : 0 });
+    }
+    // bras : pivot en haut du poteau, s'étend au-dessus de la chaussée
+    const piv = new THREE.Group(); piv.position.copy(postPos).add(new THREE.Vector3(0, 1.3, 0));
+    piv.rotation.order = 'YXZ'; piv.rotation.y = Math.atan2(lat * RAIL.dz, -lat * RAIL.dx);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(2 * curbOut + 1, 0.28, 0.18), armMat); arm.position.x = curbOut + 0.5; piv.add(arm);
+    scene.add(piv); TRAIN.gates.push(piv);
+  }
+  // le train : locomotive + 3 wagons, découpés aux entrées des tunnels
+  renderer.localClippingEnabled = true;
+  const n = new THREE.Vector3(RAIL.dx, 0, RAIL.dz), o = new THREE.Vector3(RAIL.ox, 0, RAIL.oz);
+  const clip = [new THREE.Plane(n.clone(), -n.dot(o) + RAIL.Lm), new THREE.Plane(n.clone().negate(), n.dot(o) + RAIL.Lp)];
+  const M = (o2) => new THREE.MeshLambertMaterial({ ...o2, clippingPlanes: clip });
+  const dark = M({ color: 0x2a2a2e }), roofM = M({ color: 0x5a5d66 });
+  const mk = (len, side, front, color) => {
+    const g = new THREE.Group();
+    const sideM = M({ map: side }), endM = front ? M({ map: front }) : M({ color });
+    // +x / -x : flancs ; +z / -z : avant / arrière
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, len), [sideM, sideM, roofM, dark, endM, front ? endM : M({ color })]);
+    body.position.y = 2.9; g.add(body);
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, len - 1), dark); ch.position.y = 0.75; g.add(ch);
+    const wg = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14); wg.rotateZ(Math.PI / 2);
+    for (const z of [-len / 2 + 1.6, -len / 2 + 2.8, len / 2 - 2.8, len / 2 - 1.6]) for (const x of [-1.25, 1.25]) {
+      const w = new THREE.Mesh(wg, dark); w.position.set(x, 0.55, z); g.add(w);
+    }
+    g.rotation.y = yaw; g.visible = false; scene.add(g);
+    return { g, len };
+  };
+  TRAIN.cars = [mk(11, TRN.side, TRN.front, 0xb0302a), mk(12.5, TRN.wagon, null, 0x2e5b3a), mk(12.5, TRN.wagon, null, 0x2e5b3a), mk(12.5, TRN.wagon, null, 0x2e5b3a)];
+  TRAIN.len = TRAIN.cars.reduce((s, c) => s + c.len + 0.8, 0);
+  // pas d'arbres ni de décor sur la voie
+  for (let a = -RAIL.Lm - 40; a < RAIL.Lp + 40; a += 12) { const p = at(a, 0, 0); taken.push([p.x, p.z, 9]); }
+  for (const e of RAIL.ends) taken.push([e.x + RAIL.dx * e.sd * 38, e.z + RAIL.dz * e.sd * 38, 30]);
+}
+function updateWorld(dt) {
+  WT.value = (WT.value || 0) + dt;
+  for (const g of garlands) g.g.rotation.x = Math.sin(WT.value * 1.6 + g.ph) * 0.14;
+  for (const c of chimneys) {
+    c.t -= dt;
+    if (c.t <= 0) {
+      c.t = 0.35;
+      if (c.p.distanceTo(camera.position) < 260) spawnSmoke(c.p.x, c.p.y, c.p.z, { color: 0xd8d8dc, size: 1, size1: 3.6, life: 2.2, vx: 1.2, vy: 2.2, vz: 0.6, alpha: 0.55 });
+    }
+  }
+  if (!RAIL) return;
+  const T2 = TRAIN, pd = Math.hypot(player.x - RAIL.ox, player.z - RAIL.oz);
+  // horaire : attente, puis un passage dans un sens ou dans l'autre
+  if (T2.state === 'idle') {
+    T2.wait -= dt;
+    if (T2.wait <= 0) {
+      T2.state = 'run'; T2.dir = Math.random() < 0.5 ? 1 : -1;
+      T2.along = T2.dir > 0 ? -RAIL.Lm - 8 : RAIL.Lp + 8;               // l'avant sort du tunnel
+      if (pd < 320) SND.horn(1 - pd / 320);
+    }
+  } else {
+    T2.along += T2.dir * T2.speed * dt;
+    const tail = T2.along - T2.dir * T2.len;
+    if ((T2.dir > 0 && tail > RAIL.Lp + 10) || (T2.dir < 0 && tail < -RAIL.Lm - 10)) { T2.state = 'idle'; T2.wait = rnd(14, 26); }
+  }
+  // barrières baissées tant que le train est à moins de 4 s du passage ou dessus
+  let closed = false;
+  if (T2.state === 'run') {
+    const front = T2.along, tail = T2.along - T2.dir * T2.len;
+    const lo = Math.min(front, tail), hi = Math.max(front, tail), w = curbOut + 4;
+    const eta = T2.dir > 0 ? (-w - front) / T2.speed : (front - w) / T2.speed;
+    closed = (lo < w && hi > -w) || (eta > 0 && eta < 4.5);
+  }
+  T2.closed = closed;
+  T2.gateT = clamp(T2.gateT + (closed ? dt : -dt) / 1.2, 0, 1);
+  for (const g of T2.gates) g.rotation.z = (1 - T2.gateT) * 1.45;       // levé (presque vertical) -> baissé
+  const blink = Math.floor(WT.value * 2.5) % 2;
+  for (const L2 of T2.lights) L2.l.visible = closed && L2.k === blink;
+  if (closed && pd < 200) { T2.bellT -= dt; if (T2.bellT <= 0) { T2.bellT = 0.42; SND.bell(1 - pd / 200); } }
+  // voitures du train
+  let a = T2.along;
+  for (const c of T2.cars) {
+    const ca = a - T2.dir * c.len / 2;
+    c.g.visible = T2.state === 'run';
+    c.g.position.set(RAIL.ox + RAIL.dx * ca, RAIL.y - 0.1, RAIL.oz + RAIL.dz * ca);
+    c.g.rotation.y = Math.atan2(RAIL.dx, RAIL.dz) + (T2.dir < 0 ? Math.PI : 0);
+    a -= T2.dir * (c.len + 0.8);
+  }
+  // collision : le train balaie tout sur son passage
+  if (T2.state !== 'run') return;
+  const front = T2.along, tail = T2.along - T2.dir * T2.len, lo = Math.min(front, tail), hi = Math.max(front, tail);
+  for (const k of karts) {
+    k.trainT = (k.trainT || 0) - dt;
+    if (k.trainT > 0 || k.hop > 4.5) continue;
+    const r = railDist(k.x, k.z);
+    if (r.along < lo - 1.2 || r.along > hi + 1.2 || Math.abs(r.across) > 2.9) continue;
+    const sd = Math.sign(r.across) || 1;
+    k.trainT = 1.5;
+    // éjecté dans le sens du train et sur le côté
+    k.x += RAIL.dz * sd * (3 - Math.abs(r.across)); k.z -= RAIL.dx * sd * (3 - Math.abs(r.across));
+    k.kvx += RAIL.dx * T2.dir * 30 + RAIL.dz * sd * 14; k.kvz += RAIL.dz * T2.dir * 30 - RAIL.dx * sd * 14;
+    k.vh = 14; k.hop = Math.max(k.hop, 0.01); k.spinT = 1.6; k.flipT = 0.7; k.dizzyT = 2.6; k.speed *= 0.1;
+    k.drifting = false; k.driftCharge = 0; k.boostT = 0;
+    showPow(k.x, k.y + 2.5, k.z); hitStop = 0.12;
+    if (k.isPlayer) { camShake = 1; SND.crash(); }
+  }
+}
+// l'IA freine devant le passage à niveau fermé
+const trainBlocks = (k) => RAIL && TRAIN.closed && ((RAIL.c - k.idx + N) % N) < 18 && ((RAIL.c - k.idx + N) % N) > 2;
+
 // tribunes le long de la ligne droite de départ
 for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
   const p = ptAt(i, side * 37, 0);
@@ -1333,6 +1765,7 @@ function aiInput(k, dt) {
     a.itemT -= dt;
     if (a.itemT < -10) { itemPressed = true; a.itemT = 2; }  // ne le garde pas éternellement
   } else if (k.item) { a.itemT -= dt; if (a.itemT < 0) { itemPressed = true; a.itemT = 1 + Math.random() * 4; } }
+  if (trainBlocks(k)) return { steer, accel: false, brake: k.speed > 0.5, drift: false, driftPressed: false, itemPressed: false };
   return { steer, accel, brake: false, drift: false, driftPressed: false, itemPressed, punchBack };
 }
 
@@ -1510,6 +1943,8 @@ const SND = {
   megaCharge() { tone(200, 900, MEGA.charge, { type: 'triangle', vol: 0.07, attack: 0.03 }); noise(MEGA.charge, { vol: 0.06, type: 'bandpass', f0: 400, f1: 3000, q: 2 }); },
   megaLaunch() { thump(0.6); noise(1.1, { vol: 0.22, type: 'bandpass', f0: 200, f1: 2600, q: 0.7, attack: 0.01 }); tone(150, 600, 0.9, { type: 'triangle', vol: 0.08 }); },
   megaLand() { thump(0.5); noise(0.4, { vol: 0.22, type: 'lowpass', f0: 1500, f1: 180 }); },
+  horn(v) { for (const [f, d] of [[311, 0], [370, 0], [311, 0.75], [370, 0.75]]) tone(f, f * 0.98, 0.6, { type: 'triangle', vol: 0.09 * v, d, attack: 0.04 }); },
+  bell(v) { tone(1320, 1310, 0.38, { type: 'triangle', vol: 0.07 * v, attack: 0.002 }); tone(2650, 2640, 0.2, { type: 'sine', vol: 0.025 * v, attack: 0.002 }); },
 };
 // ---------------------------------------------------------------- musique de fond (composition originale, synthé, sans chant)
 // 112 BPM avec un léger swing, 16 mesures en fa majeur : ambiance ensoleillée et détendue
@@ -1725,7 +2160,7 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, player, keys, onPress, TUN, get state() { return state; },
+window.KART = { karts, player, keys, onPress, TUN, RAIL, VIL, TRAIN, P, YAW, get state() { return state; },
   // avance rapide sans dessiner (seule la dernière image est affichée)
   step(n) { skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; last = Math.min(last, performance.now()); } };
 let skipRender = false;
@@ -1799,6 +2234,7 @@ function tick(now) {
   updateSparks(dt);
   updateSmoke(dt);
   updateSkids(dt);
+  updateWorld(dt);
   for (const f of floaters) f.s.position.y = f.y + Math.sin(now / 1500 + f.ph) * 3;
   // pales des moulins : sur le moyeu, un peu devant la tour (côté caméra), et qui tournent
   for (const w of mills) {
