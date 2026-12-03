@@ -2586,7 +2586,7 @@ function initAudio() {
   fetch('assets/audio/engine_loop.wav').then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => {
     const sm = actx.createBufferSource(); sm.buffer = buf; sm.loop = true;
     const slp = actx.createBiquadFilter(); slp.type = 'lowpass'; slp.frequency.value = 1800; slp.Q.value = 0.7;
-    const trim = actx.createGain(); trim.gain.value = 1.2;
+    const trim = actx.createGain(); trim.gain.value = 1.7;
     sm.connect(slp).connect(trim).connect(g); sm.start();
     putt.disconnect();
     eng.sample = sm; eng.slp = slp;
@@ -2825,7 +2825,7 @@ function updateAudio(dt) {
   revSend.gain.setTargetAtTime(tun ? 0.55 : 0.2, at(), 0.2);
   // vent et vibreurs
   wind.f.frequency.setTargetAtTime(450 + n * 1300, at(), 0.2);
-  wind.g.gain.setTargetAtTime(off ? 0 : (k.inWake ? 0.4 : 1) * 0.035 * n * n + (k.hop > 0.5 ? 0.02 : 0), at(), 0.2);   // dans le sillage, l'air se calme
+  wind.g.gain.setTargetAtTime(0, at(), 0.1);                // souffle du vent retiré (jugé désagréable, 03/12)
   const al = Math.abs(k.lat), onCurb = al > CFG.roadHalf - 0.1 && al < CFG.roadHalf + CFG.curbW + 0.2 && !tun && !inVillage(k.seg) && k.hop === 0 && s > 5;
   rumble.lfo.frequency.setTargetAtTime(8 + s * 0.9, at(), 0.05);
   rumble.g.gain.setTargetAtTime(!off && onCurb ? 0.22 : 0, at(), 0.03);
