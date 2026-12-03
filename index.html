@@ -559,6 +559,8 @@ for (const [name, d] of Object.entries(DRIVERS)) {
   d.tex = d.dims.map((_, n) => loadTex(`sprites/${name}_${n}.png`, false));
   // mêmes vues avec les crampons des pneus décalés d'un quart de tour (tools/wheels.py)
   d.roll = d.dims.map((_, n) => [0, 1, 2, 3].map((r) => loadTex(`sprites/${name}_${n}_r${r}.png`, false)));
+  // masque de l'écharpe : zones qui flottent au vent (tools/scarf.py)
+  d.scarf = d.dims.map((_, n) => { const t = texLoader.load(`assets/img/sprites/${name}_${n}_scarf.png`); t.colorSpace = THREE.NoColorSpace; return t; });
 }
 let rollClock = 0;
 // ombre ronde sous chaque kart
@@ -573,10 +575,25 @@ for (const k of karts) {
 function setDriver(k, name) {
   const d = DRIVERS[name];
   k.driver = d; k.body.visible = false;                   // le kart en cubes est caché, le sprite le remplace
-  k.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: d.tex[4], alphaTest: 0.5, alphaToCoverage: true }));
-  k.sprite.center.set(0.5, 0.03);
+  const geo = new THREE.PlaneGeometry(1, 1, 8, 8);
+  const mat = new THREE.MeshBasicMaterial({ map: d.tex[4], alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide });
+  const U = { scarfMap: { value: d.scarf[4] }, uT: { value: 0 }, uWind: { value: 0 } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.fragmentShader = 'uniform sampler2D scarfMap; uniform float uT; uniform float uWind;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+      // écharpe : les pixels du masque ondulent (vague qui court vers le bout), d'autant plus qu'on va vite
+      float fm = texture2D(scarfMap, vMapUv).r;
+      vec2 off = vec2(sin(uT * 15.0 - vMapUv.x * 26.0) * 0.5, sin(uT * 19.0 + vMapUv.x * 34.0 + vMapUv.y * 10.0)) * 0.022 * uWind * fm;
+      vec4 sampledDiffuseColor = texture2D(map, vMapUv + off);
+      diffuseColor *= sampledDiffuseColor;`);
+  };
+  mat.customProgramCacheKey = () => 'driver-scarf';
+  k.sprite = new THREE.Mesh(geo, mat);
+  k.sprite.userData = { U, base: geo.attributes.position.array.slice() };
+  k.wheelie = 0; k.wheelieV = 0; k.wheelieKick = 0;
   k.group.add(k.sprite);
 }
+const _q = new THREE.Quaternion();
 setDriver(player, 'fox');
 // feux stop : deux halos rouges à l'arrière, allumés au freinage
 const brakeTex = (() => {
@@ -620,6 +637,9 @@ function updateDriverSprites() {
     k.rollPh = (k.rollPh || 0) + Math.min(Math.abs(k.speed) * 0.012, 0.5) * Math.sign(k.speed || 1);
     const tex = Math.abs(k.speed) < 0.5 ? k.driver.tex[n] : k.driver.roll[n][((Math.floor(k.rollPh) % 4) + 4) % 4];
     if (k.sprite.material.map !== tex) k.sprite.material.map = tex;
+    const U = k.sprite.userData.U;
+    U.scarfMap.value = k.driver.scarf[n]; U.uT.value = rollClock;
+    U.uWind.value = 0.35 + Math.min(1, Math.abs(k.speed) / 45) * 0.65 + (k.boostT > 0 || k.mega ? 0.5 : 0);
     let sx = 1, sy = 1;
     if (k.megaCharge > 0) { sx = 1.12; sy = 0.84; }
     else if (k.squashT > 1e-3) { k.squashT = Math.max(0, k.squashT - 1 / 60); sx = 0.86; sy = 1.2; }    // étiré en décollant
@@ -629,11 +649,38 @@ function updateDriverSprites() {
     if (k.braking) { sy *= 0.93; sx *= 1.03; }
     // petite vibration du moteur qui grandit avec la vitesse
     const vib = Math.min(1, Math.abs(k.speed) / 40) * (k.hop === 0 ? 1 : 0);
-    k.sprite.position.y = Math.sin(rollClock * 55 + k.x) * 0.025 * vib;
-    k.sprite.scale.set(w / k.driver.ppu * sx, h / k.driver.ppu * sy, 1);
+    // cabrage au turbo : coup de pied au départ du turbo, il reste un peu levé pendant le turbo, retombe avec un rebond
+    const boosting = k.boostT > 0 && !k.mega;
+    if (boosting && !k.wasBoost) k.wheelieKick = 1;
+    k.wasBoost = boosting;
+    k.wheelieKick = Math.max(0, k.wheelieKick - 1 / 60 / 0.45);
+    const want = boosting ? 0.45 + 0.55 * k.wheelieKick : 0;
+    k.wheelieV += ((want - k.wheelie) * 140 - k.wheelieV * 11) / 60;          // ressort amorti : rebond à l'atterrissage
+    k.wheelie = Math.max(-0.12, k.wheelie + k.wheelieV / 60);
+    // côté de l'écran où pointe le nez : -1 gauche, +1 droite ; side = part de profil dans la vue
+    const dv = angDiff(vis, toKart), side = Math.abs(Math.sin(dv)), nose = Math.sin(dv) > 0 ? -1 : 1;
+    const facing = Math.cos(dv);                                             // > 0 : on voit l'arrière
+    const W = w / k.driver.ppu * sx, H = h / k.driver.ppu * sy, wl = k.wheelie;
+    const phi = nose * wl * 0.42 * side;                                     // le nez se lève (vue de profil)
+    const px = -nose * W * 0.3 * side, py = H * 0.06;                         // pivot : roues arrière
+    const lean = -nose * wl * side * 0.38;                                   // le pilote part en arrière
+    const grow = 1 + wl * 0.07 * (1 - side);                                 // de face / de dos : le kart se dresse
+    const lift = wl * 0.35 * (1 - side) + Math.sin(rollClock * 55 + k.x) * 0.025 * vib;
     // penché dans les virages, salto quand il est boxé
     const flip = k.flipT > 0 ? (1 - k.flipT / 0.7) * Math.PI * 2 : 0;
-    k.sprite.material.rotation = -k.steerVis * 0.11 + flip;
+    const rot = -k.steerVis * 0.11 + flip, cr = Math.cos(rot), sr = Math.sin(rot), cp = Math.cos(phi), spp = Math.sin(phi);
+    const pos = k.sprite.geometry.attributes.position, b = k.sprite.userData.base;
+    for (let v = 0; v < pos.count; v++) {
+      const u = b[v * 3], t = b[v * 3 + 1] + 0.5;                            // u -0.5..0.5, t 0..1 (bas -> haut)
+      let X = u * W, Y = (t - 0.03) * H * grow;
+      X += lean * H * t * t;                                                 // haut du personnage incliné vers l'arrière
+      let x2 = (X - px) * cp - (Y - py) * spp + px, y2 = (X - px) * spp + (Y - py) * cp + py;   // cabrage autour des roues arrière
+      X = x2 * cr - y2 * sr; Y = x2 * sr + y2 * cr;                          // inclinaison du virage / salto
+      pos.setXYZ(v, X, Y + lift, 0);
+    }
+    pos.needsUpdate = true; k.sprite.geometry.computeBoundingSphere();
+    // le panneau fait toujours face à la caméra
+    k.group.getWorldQuaternion(_q); k.sprite.quaternion.copy(_q.invert()).multiply(camera.quaternion);
     k.shadow.scale.setScalar(Math.max(0.4, 1 - k.hop * 0.08));
   }
 }
@@ -1181,7 +1228,7 @@ function updateKart(k, inp, dt) {
   k.group.position.set(k.x, k.y, k.z);
   k.group.rotation.y = k.heading;
   const along = Math.cos(k.heading - YAW[k.seg]);
-  k.body.rotation.x = -Math.atan(k.slope * along);
+  k.body.rotation.x = -Math.atan(k.slope * along) - (k.boostT > 0 && !k.mega ? 0.22 : 0);
   if (k.flipT > 0) { k.flipT -= dt; k.body.rotation.x = -(1 - Math.max(0, k.flipT) / 0.7) * Math.PI * 2; }
   if (k.spinT <= 0) k.body.rotation.y = lerp(k.body.rotation.y, k.drifting ? -k.driftDir * 0.6 : 0, 1 - Math.pow(0.0005, dt));
   k.body.rotation.z = -k.steerVis * 0.07 * Math.min(1, sp / 20);
