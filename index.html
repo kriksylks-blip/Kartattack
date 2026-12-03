@@ -1738,6 +1738,26 @@ function updateCoins(dt) {
 
 // coup de queue : l'adversaire collé à gauche ou à droite est éjecté sur le côté ;
 // s'il finit dans les barrières, celui qui a frappé gagne un turbo
+// traînée en arc du coup de queue : demi-anneau dégradé posé à plat autour du kart, qui tourne avec lui et s'efface
+const swooshTex = canvasTex(256, 32, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(210,240,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,1)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, 'rgba(0,0,0,1)'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = v; g.fillRect(0, 0, w, h);
+});
+function swooshFor(k) {
+  if (k.swoosh) return k.swoosh;
+  const geo = new THREE.RingGeometry(1.3, 2.7, 40, 1, 0, Math.PI * 1.3);
+  const uv = geo.attributes.uv, pos = geo.attributes.position;          // u le long de l'arc, v dans l'épaisseur
+  for (let i = 0; i < uv.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), a = Math.atan2(y, x), r = Math.hypot(x, y);
+    uv.setXY(i, ((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 1.3), (r - 1.3) / 1.4);
+  }
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: swooshTex, color: 0xbfeaff, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0, blending: THREE.AdditiveBlending }));
+  m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 5; scene.add(m);
+  return (k.swoosh = m);
+}
 function tailWhip(k) {
   const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
   let best = null, bd = Infinity;
@@ -1747,7 +1767,14 @@ function tailWhip(k) {
     if (Math.abs(al) < 3.2 && Math.abs(sd) < 4.6) { const d = dx * dx + dz * dz; if (d < bd) { bd = d; best = o; } }
   }
   const side = best ? (Math.sign((best.x - k.x) * rx + (best.z - k.z) * rz) || 1) : (Math.random() < 0.5 ? -1 : 1);
-  k.tailT = 0.3; k.tailSide = side; k.tailCool = best ? 2 : 1;
+  k.tailT = 0.42; k.tailSide = side; k.tailCool = best ? 2 : 1;
+  if (k.hop === 0) { k.vh = 3.2; k.hop = 0.01; }                // petit bond pendant la rotation
+  if (k.isPlayer) camShake = Math.max(camShake, 0.18);
+  for (let n = 0; n < 7; n++) {                                  // bouffée de fumée de dérapage tout autour
+    const a = Math.random() * Math.PI * 2;
+    spawnSmoke(k.x + Math.cos(a) * 1.6, (k.groundY || 0) + 0.3, k.z + Math.sin(a) * 1.6, { color: 0xffffff, size: 0.5, size1: 1.5 + Math.random() * 0.6, life: 0.5 + Math.random() * 0.2,
+      vx: Math.sin(k.heading) * k.speed * 0.5 + Math.cos(a) * 5, vy: 1.2 + Math.random(), vz: Math.cos(k.heading) * k.speed * 0.5 + Math.sin(a) * 5, alpha: 0.85 });
+  }
   if (k.isPlayer || (best && best.isPlayer)) SND.swish();
   for (let n = 0; n < 12; n++) {                              // arc d'air autour du kart
     const a = n / 11 * Math.PI, ox = -fx * Math.cos(a) * 2 + rx * side * Math.sin(a) * 2.4, oz = -fz * Math.cos(a) * 2 + rz * side * Math.sin(a) * 2.4;
@@ -2328,7 +2355,32 @@ function updateKart(k, inp, dt) {
   k.bumpT = Math.max(0, (k.bumpT || 0) - dt);
   const wob = k.bumpT > 0 ? Math.sin(k.bumpT * 38) * k.bumpT * 0.9 : 0;          // le kart tangue après un choc
   k.body.rotation.z = -k.steerVis * 0.07 * Math.min(1, sp / 20) + wob * (k.bumpSide || 1);
-  if (k.tailT > 0) { k.tailT -= dt; k.body.rotation.y = k.tailSide * (1 - Math.max(0, k.tailT) / 0.3) * Math.PI * 2; if (k.tailT <= 0) k.body.rotation.y = 0; }
+  if (k.tailT > 0) {                                      // coup de queue : tour complet rapide (départ fouetté, fin amortie)
+    k.tailT -= dt;
+    const t = 1 - Math.max(0, k.tailT) / 0.42, e = 1 - Math.pow(1 - t, 3), ang = k.tailSide * e * Math.PI * 2;
+    k.body.rotation.y = ang; k.body.rotation.z += k.tailSide * Math.sin(t * Math.PI) * 0.25;
+    const sw = swooshFor(k); sw.visible = true;
+    sw.position.set(k.x, k.y + 0.75, k.z);
+    sw.rotation.z = k.heading + ang - Math.PI * 0.35 * (k.tailSide > 0 ? 1 : -1) + (k.tailSide > 0 ? 0 : Math.PI);
+    sw.scale.set(k.tailSide, 1, 1);
+    sw.material.opacity = Math.min(1, Math.sin(t * Math.PI) * 1.4);
+    if (k.hop < 0.6) {                                          // traces de pneus en cercle + fumée
+      for (const side of [-1, 1]) {
+        const a = k.heading + ang, wx = k.x - Math.sin(a) * 1.05 + Math.cos(a) * side * 0.95, wz = k.z - Math.cos(a) * 1.05 - Math.sin(a) * side * 0.95;
+        if (Math.abs(k.lat) <= CFG.roadHalf + CFG.curbW) addSkid(wx, k.groundY, wz, a + k.tailSide * Math.PI / 2, 0.5);
+        if (Math.random() < 0.5) spawnSmoke(wx, k.groundY + 0.3, wz, { color: 0xffffff, size: 0.45, size1: 1.6, life: 0.5, vx: vx * 0.4, vy: 1.2, vz: vz * 0.4, alpha: 0.7 });
+      }
+    }
+    if (k.tailT <= 0) { k.body.rotation.y = 0; sw.visible = false; }
+  }
+  // éjecté par un coup de queue : il glisse de côté en fumant
+  if (k.tailHitT > 0 && k.hop === 0 && Math.hypot(k.kvx, k.kvz) > 6) {
+    for (const side of [-1, 1]) {
+      const wx = k.x - fx * 1.05 + rx * side * 0.95, wz = k.z - fz * 1.05 + rz * side * 0.95;
+      if (Math.abs(k.lat) <= CFG.roadHalf + CFG.curbW) addSkid(wx, k.groundY, wz, Math.atan2(vx + k.kvx, vz + k.kvz), 0.6);
+      if (Math.random() < 0.6) spawnSmoke(wx, k.groundY + 0.3, wz, { color: Math.abs(k.lat) <= CFG.roadHalf + CFG.curbW ? 0xffffff : 0xc9ab78, size: 0.5, size1: 1.8, life: 0.55, vx: vx * 0.3, vy: 1.3, vz: vz * 0.3, alpha: 0.75 });
+    }
+  }
   if (k.trickT > 0) {                                     // figure : tonneau ou vrille
     k.trickT -= dt; const a = (1 - Math.max(0, k.trickT) / 0.38) * Math.PI * 2 * k.trickSide;
     if (k.trickKind === 0) k.body.rotation.z = a; else k.body.rotation.y = a;
