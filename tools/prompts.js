@@ -176,6 +176,15 @@ JOBS.push(
   { id: 'trn_wagon_side', ratio: '16:9', prompt: TRAIN('the side of a green wooden passenger wagon: a row of six big windows with warm yellow light inside, gold trim lines, a door at each end.') },
   { id: 'trn_loco_front', ratio: '16:9', prompt: TRAIN('the FRONT face of the same red and cream vintage diesel locomotive seen straight on: two big round headlights, a wide windscreen with two panes, a cow-catcher grille at the bottom, centered and filling the image height.') },
 );
+// animaux (03/12) : de profil pour pouvoir traverser la piste (retournés en miroir dans l'autre sens)
+JOBS.push(
+  { id: 'spr_cow2', ratio: '1:1', prompt: SPRITE('one cute cartoon brown alpine cow with small horns, grazing with its head down to the ground, seen in profile.') },
+  { id: 'spr_sheep', ratio: '1:1', prompt: SPRITE('one cute cartoon fluffy white sheep with a black face and black legs, walking, seen in profile.') },
+  { id: 'spr_goat', ratio: '1:1', prompt: SPRITE('one cute cartoon alpine goat, brown and white with curved horns and a little beard, walking, seen in profile.') },
+  { id: 'spr_pig', ratio: '1:1', prompt: SPRITE('one cute cartoon round pink pig with a curly tail, trotting, seen in profile.') },
+  { id: 'spr_hen', ratio: '1:1', prompt: SPRITE('one cute cartoon brown hen with a red comb, walking, seen in profile.') },
+  { id: 'spr_ducks', ratio: '16:9', prompt: SPRITE('a mother duck followed by four little yellow ducklings walking in a single line, all seen in profile, facing the same direction.') },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {

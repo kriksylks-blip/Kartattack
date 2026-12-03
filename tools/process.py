@@ -28,6 +28,8 @@ PICK = {
     'fac_chalet': 1, 'fac_bakery': 1, 'fac_inn': 1, 'fac_house': 1,
     'trn_loco_side': 2, 'trn_wagon_side': 2, 'trn_loco_front': 1,
     'spr_tuft': 1, 'spr_flowers': 1,
+    # 03/12 : animaux, tous tournés vers la droite
+    'spr_cow2': 1, 'spr_sheep': 2, 'spr_goat': 2, 'spr_pig': 1, 'spr_hen': 2, 'spr_ducks': 1,
 }
 # effets : toutes les variantes sont gardées (fx_<nom>_<n>.png)
 FX = {'fx_smoke': [1, 2], 'fx_flame_back': [1, 2], 'fx_flame_back_blue': [1, 2], 'fx_flame_side': [1, 2], 'fx_flame_side_blue': [1, 2]}
