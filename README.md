@@ -27,3 +27,7 @@ Appuie sur Espace (ou Maj) en tournant : le kart saute et part en dérapage. Il 
 ## Suite prévue
 
 Textures de piste, panorama du ciel et pilotes en sprites 8 angles générés avec Google Flow.
+
+## Sons
+
+- Moteur : boucle « racing car engine sound loops » de domasx2 (OpenGameArt, licence CC0), raccord de boucle retravaillé.

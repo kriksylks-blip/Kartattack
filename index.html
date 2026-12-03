@@ -2582,6 +2582,15 @@ function initAudio() {
   const er = actx.createGain(); er.gain.value = 0; g.connect(er).connect(verb);   // écho du moteur dans le tunnel
   for (const o of [o1, o2, o3, lfo, wob]) o.start();
   eng = { o1, o2, o3, lfo, lp, g, er };
+  // vrai enregistrement de moteur (CC0, domasx2 / OpenGameArt) : remplace le synthé dès qu'il est chargé
+  fetch('assets/audio/engine_loop.wav').then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => {
+    const sm = actx.createBufferSource(); sm.buffer = buf; sm.loop = true;
+    const slp = actx.createBiquadFilter(); slp.type = 'lowpass'; slp.frequency.value = 1800; slp.Q.value = 0.7;
+    const trim = actx.createGain(); trim.gain.value = 1.2;
+    sm.connect(slp).connect(trim).connect(g); sm.start();
+    putt.disconnect();
+    eng.sample = sm; eng.slp = slp;
+  }).catch(() => {});
   // crissement des pneus en dérapage : bruit filtré en boucle
   const loopNoise = (type, f, q) => {
     const s = actx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
@@ -2806,6 +2815,10 @@ function updateAudio(dt) {
   eng.o3.frequency.setTargetAtTime(f * 0.5, at(), 0.12);
   eng.lfo.frequency.setTargetAtTime(f * 0.5, at(), 0.12);
   eng.lp.frequency.setTargetAtTime(260 + n * 520 + gas * 220 + (k.boostT > 0 ? 300 : 0), at(), 0.1);
+  if (eng.sample) {                                         // enregistrement : ralenti ~21 explosions/s, accéléré avec la vitesse
+    eng.sample.playbackRate.setTargetAtTime(f / 52 * 0.95, at(), 0.12);
+    eng.slp.frequency.setTargetAtTime(900 + n * 1600 + gas * 500 + (k.boostT > 0 ? 800 : 0), at(), 0.1);
+  }
   eng.g.gain.setTargetAtTime(off ? 0 : 0.05 + n * 0.025 + gas * 0.02, at(), 0.1);
   const tun = inTunnel(k.seg);
   eng.er.gain.setTargetAtTime(tun ? 0.6 : 0, at(), 0.2);
