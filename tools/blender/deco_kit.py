@@ -102,8 +102,8 @@ def cyl(r, h, pos, m, rot=(0, 0, 0), r2=None, verts=16, group="main", line=None,
     return _done(ob, m, group, line, smooth)
 
 
-def sphere(r, pos, m, sc=(1, 1, 1), seg=16, group="main", line=None):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=max(6, seg // 2), radius=r, location=pos)
+def sphere(r, pos, m, sc=(1, 1, 1), seg=16, group="main", line=None, rings=None):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings or max(6, seg // 2), radius=r, location=pos)
     ob = bpy.context.active_object
     ob.scale = sc
     _apply(ob)

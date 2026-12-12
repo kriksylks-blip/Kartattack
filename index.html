@@ -435,12 +435,21 @@ if (TUN) {
   vault(TUNW / 2 * 0.93, TUNH * 0.78, TX.groundGrass || TX.grass, 14, 14, () => C(0xd6e6b8));
   // façades aux deux bouts, perpendiculaires à la piste
   const pmat = new THREE.MeshLambertMaterial({ map: sprTex.portal, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide });
+  const portals = [];
   for (const i of [TUN.a, TUN.b]) {
     const k = i % N, m = new THREE.Mesh(new THREE.PlaneGeometry(TUNW, TUNH), pmat);
     m.position.set(P[k].x, P[k].y + TUNH / 2 - 0.4, P[k].z);
     m.rotation.y = YAW[k];
-    scene.add(m);
+    scene.add(m); portals.push({ m, k, out: i === TUN.a ? Math.PI : 0 });
   }
+  camSpots.tunnel = { from: ptAt((TUN.a - 40 + N) % N, -8, 6), to: ptAt(TUN.a % N, 0, 14) };
+  // portail 3D en pierre (même ouverture, face avant tournée vers l'extérieur du tunnel)
+  withModel('portal', (make) => {
+    for (const p of portals) {
+      const g = make(); g.position.set(P[p.k].x, P[p.k].y - 0.4, P[p.k].z); g.rotation.y = YAW[p.k] + p.out;
+      scene.add(g); p.m.visible = false;
+    }
+  });
   // lampes chaudes le long des parois
   const lampMat = glow(0xffc870);
   const lampLat = RX * 0.86, lampY = RY * Math.sqrt(1 - 0.86 * 0.86) - 0.6;
@@ -764,6 +773,7 @@ if (VIL) {
     wall(side * CFG.wallLat, 0, 0.35, false, () => C(0xb9b2a6), null, VIL.a, VIL.b);
   }
   let houseN = 0;
+  const houses = [];
   for (const side of [-1, 1]) {
     for (let s = D[VIL.a] + 1; s + W < D[VIL.b]; s += W + rnd(0.6, 2.2)) {
       const q = atDist(s + W / 2, side * (30 + DEP / 2), 0);
@@ -792,9 +802,22 @@ if (VIL) {
       ch.position.set(rnd(-1.5, 1.5), H + rh - 0.6, cz); g.add(ch);
       scene.add(g); g.updateMatrixWorld();
       chimneys.push({ p: ch.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.6, 0)), t: rnd(0, 1) });
+      houses.push({ g, side, kind: (houseN - 1) % 4, c: chimneys[chimneys.length - 1] });
+      if (houses.length === 2) camSpots.village = { from: atDist(s - 26, -side * 4, 6).p, to: q.p.clone().setY(P[q.i].y + 6) };
       taken.push([q.p.x, q.p.z, 12]);
     }
   }
+  // maisons 3D (chalet, boulangerie, auberge, maison de bourg) à la place des blocs, façade vers la piste
+  const CHIM = [[4.5, 13.14, -2.0], [-4.5, 13.45, -2.2], [0, 13.49, -2.4], [-5.0, 13.74, 2.0]];
+  withModel('houses', (make) => {
+    const src = make();
+    for (const h of houses) {
+      const m = src.getObjectByName('Maison' + h.kind).clone();
+      m.position.set(0, 0, 0); m.rotation.y = h.side * Math.PI / 2;
+      h.g.clear(); h.g.add(m); h.g.updateMatrixWorld(true);
+      h.c.p.copy(m.localToWorld(new THREE.Vector3(...CHIM[h.kind]))).y += 0.5;
+    }
+  });
   // guirlandes de fanions en travers de la piste
   const PEN = [0xe8342c, 0xffd23a, 0x2f8fe0, 0x3cb44b, 0xff8a1f, 0xf2f2f2];
   for (let s = D[VIL.a] + 10; s < D[VIL.b] - 6; s += 22) {
@@ -843,6 +866,11 @@ if (RAIL) {
     const oh = PH * (1 - PORTAL.openTop);
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(13, oh), new THREE.MeshBasicMaterial({ color: 0x0b0b0d }));
     hole.position.set(e.x + RAIL.dx * e.sd * 0.6, RAIL.y + oh / 2 - 0.5, e.z + RAIL.dz * e.sd * 0.6); hole.rotation.y = yaw; scene.add(hole);
+    // portail 3D réduit (ouverture de 13 m) ; le fond noir reste derrière
+    withModel('portal', (make) => {
+      const g = make(); g.scale.setScalar(13 / 57.2); g.position.set(e.x, RAIL.y - 0.5, e.z);
+      g.rotation.y = yaw + (e.sd > 0 ? Math.PI : 0); scene.add(g); m.visible = false;
+    });
   }
   // barrières du passage à niveau (bras rayé rouge et blanc) et feux clignotants, des deux côtés de la voie
   const stripe = canvasTex(256, 32, (g) => { for (let n = 0; n < 8; n++) { g.fillStyle = n % 2 ? '#e8342c' : '#f6f6f6'; g.fillRect(n * 32, 0, 32, 32); } });
@@ -1167,7 +1195,19 @@ for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
 }
 // repères (placés avant les arbres, qui s'écartent d'eux) : un château loin sur sa colline, une chapelle, deux moulins
 scatter('castle', 1, 170, 260, 62, 62, 45, false, 300);
-scatter('chapel', 1, 50, 110, 17, 17, 10);
+// chapelle et chalets 3D à la place des images, tournés vers la piste (modèle mis à la hauteur de l'image)
+function to3D(sprites, name, h0, pick, key) {
+  withModel(name, (make) => sprites.forEach((s, n) => {
+    const p = s.position, t = trackNear(p.x, p.z), src = make(), g = pick ? src.getObjectByName(pick).clone() : src;
+    if (pick) g.position.set(0, 0, 0);
+    const root = new THREE.Group(); root.add(g);
+    root.scale.setScalar(s.scale.y / h0); root.position.set(p.x, terrainH(p.x, p.z) - 0.2, p.z);
+    root.rotation.y = Math.atan2(P[t.i].x - p.x, P[t.i].z - p.z);
+    scene.add(root); s.visible = false;
+    camSpots[key + ':' + n] = { from: ptAt(t.i, 0, 4), to: new THREE.Vector3(p.x, p.y + s.scale.y * 0.45, p.z) };
+  }));
+}
+to3D(scatter('chapel', 1, 50, 110, 17, 17, 10), 'chapel', 17.2, null, 'chapel');
 const mills = scatter('mill', 2, 55, 130, 22, 24, 10).map(m => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex.sails, alphaTest: 0.5, alphaToCoverage: true }));
   const h = m.scale.y, span = h * 1.05;
@@ -1188,7 +1228,7 @@ withModel('mill', (make) => {
     w.m.visible = w.s.visible = false;
   }
 });
-scatter('chalet', 6, 55, 150, 10, 13, 12);
+to3D(scatter('chalet', 6, 55, 150, 10, 13, 12), 'houses', 13.1, 'Maison0', 'chalet');
 scatter('rock', 22, 30, 90, 3, 6, 4, true);
 scatter('bush', 70, 29, 36, 2.6, 4, 2.5, true);
 scatter('pine1', 140, 36, 400, 15, 24, 4, false, 330);
