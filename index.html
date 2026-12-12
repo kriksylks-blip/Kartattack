@@ -145,10 +145,13 @@
 <div id="rotate"><div>📱 ↻<br>Tourne ton téléphone<br>en mode paysage</div></div>
 
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // ---------------------------------------------------------------- réglages
 const CFG = {
@@ -206,6 +209,27 @@ const SPR = {
 const ANIM_FACE = { cow: 1, cow2: 1, sheep: 1, goat: 1, pig: 1, hen: 1, ducks: 1 };
 const sprTex = {};
 for (const k of Object.keys(SPR)) sprTex[k] = loadTex(`spr_${k}.png`, false);
+// décors 3D modélisés dans Blender (tools/blender/*.py -> assets/models/*.glb, compressés Draco)
+// withModel(nom, place, secours) : place(make) reçoit une fabrique de copies (géométries partagées) ;
+// si le fichier ne se charge pas, secours() remet l'ancien décor en image.
+const gltfLoader = new GLTFLoader(loading)
+  .setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'));
+const MODELS = {}, gameMats = new Map();
+// développement : ?cam=arch | stand:0..3 | mill:0..1 fige la caméra devant ce décor (captures, tools/shot_mac.sh)
+const CAMQ = new URLSearchParams(location.search).get('cam'), camSpots = {};
+function gameMat(m) {                      // matériaux du jeu : Lambert comme le reste du décor ; « Contour » = coque inversée
+  if (!gameMats.has(m)) gameMats.set(m, m.name === 'Contour'
+    ? new THREE.MeshBasicMaterial({ color: m.color })
+    : new THREE.MeshLambertMaterial({ color: m.color, side: m.side }));
+  return gameMats.get(m);
+}
+function withModel(name, place, fallback) {
+  if (!MODELS[name]) MODELS[name] = new Promise((ok, ko) => gltfLoader.load(`assets/models/${name}.glb`, (g) => {
+    g.scene.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(gameMat) : gameMat(o.material); });
+    ok(g.scene);
+  }, undefined, ko));
+  MODELS[name].then((src) => place(() => src.clone()), (e) => { console.warn('modèle', name, e); if (fallback) fallback(); });
+}
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 4000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4d6b3a, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -1134,8 +1158,12 @@ const trainBlocks = (k) => RAIL && TRAIN.closed && ((RAIL.c - k.idx + N) % N) < 
 // tribunes le long de la ligne droite de départ
 for (const [i, side] of [[18, -1], [48, -1], [78, -1], [40, 1]]) {
   const p = ptAt(i, side * 37, 0);
-  addSprite('stand', p.x, p.y - 0.4, p.z, 10);
-  taken.push([p.x, p.z, 9]);
+  camSpots['stand:' + Object.keys(camSpots).filter((k) => k.startsWith('stand')).length] = { from: ptAt(i - 12, -side * 4, 5), to: ptAt(i, side * 37, 4) };
+  // tribune 3D tournée vers la piste (son avant = +Z local), sinon l'ancienne image
+  withModel('stand', (make) => {
+    const g = make(); g.position.set(p.x, terrainH(p.x, p.z) - 0.2, p.z); g.rotation.y = YAW[i] + side * Math.PI / 2; scene.add(g);
+  }, () => addSprite('stand', p.x, p.y - 0.4, p.z, 10));
+  taken.push([p.x, p.z, 11]);
 }
 // repères (placés avant les arbres, qui s'écartent d'eux) : un château loin sur sa colline, une chapelle, deux moulins
 scatter('castle', 1, 170, 260, 62, 62, 45, false, 300);
@@ -1146,6 +1174,19 @@ const mills = scatter('mill', 2, 55, 130, 22, 24, 10).map(m => {
   s.scale.set(span, span, 1);
   scene.add(s);
   return { m, s, hub: h * 0.77, speed: rnd(0.6, 1.0) };
+});
+// moulins 3D (tour à colombages, ailes « Ailes » qui tournent) à la place des images, tournés vers la piste
+withModel('mill', (make) => {
+  for (const w of mills) {
+    const p = w.m.position, g = make(), t = trackNear(p.x, p.z);
+    g.scale.setScalar(w.m.scale.y / 21);
+    g.position.set(p.x, p.y + 0.1, p.z);
+    g.rotation.y = Math.atan2(P[t.i].x - p.x, P[t.i].z - p.z);
+    scene.add(g);
+    w.rotor = g.getObjectByName('Ailes');
+    camSpots['mill:' + mills.indexOf(w)] = { from: ptAt(t.i, 0, 4), to: new THREE.Vector3(p.x, p.y + w.m.scale.y * 0.55, p.z) };
+    w.m.visible = w.s.visible = false;
+  }
 });
 scatter('chalet', 6, 55, 150, 10, 13, 12);
 scatter('rock', 22, 30, 90, 3, 6, 4, true);
@@ -1374,14 +1415,21 @@ for (let n = 0; n < 4; n++) {
   const s = addSprite('balloon', (minX + maxX) / 2 + Math.cos(a) * r, rnd(60, 140), (minZ + maxZ) / 2 + Math.sin(a) * r, rnd(14, 20));
   floaters.push({ s, y: s.position.y, ph: rnd(0, 6) });
 }
-// arche de départ : un panneau fixe en travers de la piste (pas un sprite, il ne doit pas tourner)
+// arche de départ en 3D (rondins, banderole à damier, fanions), en travers de la piste ;
+// secours : l'ancien panneau plat
 {
-  const [w, h] = SPR.arch, AW = 2 * (CFG.roadHalf + CFG.curbW) + 9, AH = AW * h / w, i = 3;
-  const arch = new THREE.Mesh(new THREE.PlaneGeometry(AW, AH),
-    new THREE.MeshLambertMaterial({ map: sprTex.arch, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide }));
-  arch.position.set(P[i].x, P[i].y + AH / 2 - 0.4, P[i].z);
-  arch.rotation.y = YAW[i];
-  scene.add(arch);
+  const i = 3;
+  camSpots.arch = { from: ptAt((i - 22 + N) % N, -6, 6), to: ptAt(i, 0, 7) };
+  withModel('arch', (make) => {
+    const a = make(); a.position.set(P[i].x, P[i].y - 0.1, P[i].z); a.rotation.y = YAW[i]; scene.add(a);
+  }, () => {
+    const [w, h] = SPR.arch, AW = 2 * (CFG.roadHalf + CFG.curbW) + 9, AH = AW * h / w;
+    const arch = new THREE.Mesh(new THREE.PlaneGeometry(AW, AH),
+      new THREE.MeshLambertMaterial({ map: sprTex.arch, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide }));
+    arch.position.set(P[i].x, P[i].y + AH / 2 - 0.4, P[i].z);
+    arch.rotation.y = YAW[i];
+    scene.add(arch);
+  });
 }
 
 // ---------------------------------------------------------------- karts
@@ -2968,6 +3016,7 @@ function updateCamera(dt, snap = false) {
   const want = new THREE.Vector3(k.x - fx * 9, k.groundY + 4.2 + up, k.z - fz * 9);
   if (snap || k.mega) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.0004, dt));
   camera.lookAt(k.x + fx * 5, k.groundY + 1.6 + up, k.z + fz * 5);
+  if (CAMQ && camSpots[CAMQ]) { camera.position.copy(camSpots[CAMQ].from); camera.lookAt(camSpots[CAMQ].to); }
   const fov = 65 + (k.mega ? 13 : k.boostT > 0 ? 7 : 0);
   if (camShake > 0) {   // tremblement après un coup de gant
     camShake = Math.max(0, camShake - dt * 1.6);
@@ -3114,6 +3163,7 @@ function tick(now) {
   for (const f of floaters) f.s.position.y = f.y + Math.sin(now / 1500 + f.ph) * 3;
   // pales des moulins : sur le moyeu, un peu devant la tour (côté caméra), et qui tournent
   for (const w of mills) {
+    if (w.rotor) { w.rotor.rotation.z = -now / 1000 * w.speed * 0.6; continue; }
     const p = w.m.position, dx = camera.position.x - p.x, dz = camera.position.z - p.z, d = Math.hypot(dx, dz) || 1;
     w.s.position.set(p.x + dx / d * 1.2, p.y + w.hub, p.z + dz / d * 1.2);
     w.s.material.rotation = -now / 1000 * w.speed;
