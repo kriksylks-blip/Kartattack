@@ -173,6 +173,17 @@ function angDiff(a, b) {
 
 // ---------------------------------------------------------------- rendu
 const canvas = document.getElementById('game');
+// sans WebGL (accélération graphique coupée, machine virtuelle…) : message clair au lieu d'un écran noir
+if (!document.createElement('canvas').getContext('webgl2') && !document.createElement('canvas').getContext('webgl')) {
+  const m = document.createElement('div');
+  m.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#123;color:#fff;font:18px/1.5 system-ui,sans-serif;text-align:center;padding:24px';
+  m.innerHTML = '<div style="max-width:560px"><div style="font-size:28px;font-weight:700;margin-bottom:12px">La 3D est désactivée dans ce navigateur</div>'
+    + 'Kartattack a besoin de WebGL. Active l\'accélération graphique dans les réglages du navigateur '
+    + '(Chrome : Paramètres › Système › « Utiliser l\'accélération graphique »), puis relance-le, '
+    + 'ou ouvre le jeu sur un autre appareil (ordinateur récent, téléphone, tablette).</div>';
+  document.body.appendChild(m);
+  throw new Error('WebGL indisponible');
+}
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });   // lissage des bords (MSAA)
 const scene = new THREE.Scene();
 const SKY = 0x326a99, HAZE = 0xa9cde8;
