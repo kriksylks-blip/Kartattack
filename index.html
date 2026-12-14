@@ -22,6 +22,20 @@
   #flash { position: fixed; top: 24%; left: 50%; transform: translateX(-50%); font: bold 40px "Trebuchet MS", sans-serif;
     color: #ffd61f; text-shadow: 3px 3px 0 #b01a10, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; opacity: 0;
     pointer-events: none; white-space: nowrap; z-index: 3; }
+  #scope { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 50;
+    background: radial-gradient(circle at 50% 50%, transparent 0, transparent 34vmin, #050505 34.3vmin); }
+  #scope.on { display: block; }
+  #scope .ring { position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%);
+    border-radius: 50%; box-shadow: inset 0 0 0 5px #111, inset 0 0 60px 18px rgba(0,0,0,.55); }
+  #scope .h, #scope .v { position: absolute; left: 50%; top: 50%; background: rgba(10,10,10,.85); transform: translate(-50%, -50%); }
+  #scope .h { width: 68vmin; height: 2px; } #scope .v { width: 2px; height: 68vmin; }
+  #scope .h2 { position: absolute; left: 50%; top: 50%; width: 9vmin; height: 5px; background: #111; transform: translate(-50%, -50%); }
+  #scope .dot { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; border-radius: 50%; background: #ff2a1a;
+    transform: translate(-50%, -50%); box-shadow: 0 0 10px #ff2a1a; }
+  #scope .hint { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); color: #fff; font: bold 20px "Trebuchet MS", sans-serif;
+    text-shadow: 0 2px 0 #000; white-space: nowrap; }
+  #scope .bar { position: absolute; left: 50%; bottom: 4%; width: 30vmin; height: 8px; transform: translateX(-50%); background: #333; border-radius: 4px; overflow: hidden; }
+  #scope .bar i { display: block; height: 100%; background: #ff2a1a; }
   #flash.go { animation: flashA 1.2s ease-out; }
   @keyframes flashA { 0% { opacity: 0; transform: translateX(-50%) scale(.5); } 12% { opacity: 1; transform: translateX(-50%) scale(1.18); }
     24% { transform: translateX(-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-24px); } }
@@ -120,6 +134,8 @@
 <div class="hud" id="speed">0 km/h</div>
 <div class="hud" id="coins"><b>●</b> 0</div>
 <div id="flash"></div>
+<div id="scope"><div class="ring"></div><div class="h"></div><div class="v"></div><div class="h2"></div><div class="dot"></div>
+  <div class="hint">← → ↑ ↓ : viser — E : TIRER</div><div class="bar"><i></i></div></div>
 <canvas class="hud" id="minimap" width="190" height="190"></canvas>
 <div id="speedlines"></div>
 <div class="hud" id="center"></div>
@@ -128,7 +144,7 @@
   ↑ / W : accélérer — ↓ / S : freiner, reculer<br>
   ← → / A D : tourner<br>
   Espace ou Maj : saut + dérapage (appuie en tournant ; garde la direction, lâche-la = turbo)<br>
-  E : utiliser l'objet (gant + ↓ : frappe derrière) — F : coup de queue — R : recommencer — Échap : pause<br>
+  E : utiliser l'objet (gant + ↓ : frappe derrière ; lunette : flèches pour viser, E pour tirer) — F : coup de queue — R : recommencer — Échap : pause<br>
   En l'air sur un tremplin : Espace = figure (turbo) — accélère pile au « 1 » pour un départ canon<br>
   P : rendu rétro (basse résolution) on/off — M : son — N : musique — H : cacher l'aide<br>
   Manette : A/RT accélérer, B/LT freiner, RB/X déraper, LB objet, Y coup de queue
@@ -1906,6 +1922,159 @@ function flash(txt) {
   flashEl.textContent = txt; flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go');
 }
 
+// ================================================================ événements et détails du circuit (14/12)
+// panneaux à chevrons dans les virages serrés, éboulement de rochers sur une ligne droite, colis parachutés
+const evBad = (i, pad) => nearTunnel(i, pad) || (VIL && i > VIL.a - pad && i < VIL.b + pad) || (RAIL && cyc(i, RAIL.c) < pad)
+  || ASPOTS.some((sp) => cyc(i, sp.i) < pad) || RAMPS.some((r) => cyc(i, r.i) < pad) || cyc(i, 0) < 60;
+// chevrons rouges et blancs à l'extérieur des virages, tournés vers les karts qui arrivent
+{
+  const chev = canvasTex(256, 96, (g) => {
+    g.fillStyle = '#d8231c'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#fff';
+    for (let n = 0; n < 3; n++) { const x = 40 + n * 72; g.beginPath(); g.moveTo(x + 34, 12); g.lineTo(x, 48); g.lineTo(x + 34, 84); g.lineTo(x + 54, 84); g.lineTo(x + 20, 48); g.lineTo(x + 54, 12); g.closePath(); g.fill(); }
+    g.lineWidth = 8; g.strokeStyle = '#fff'; g.strokeRect(4, 4, 248, 88);
+  });
+  const panel = new THREE.PlaneGeometry(5, 1.9), pm = new THREE.MeshLambertMaterial({ map: chev, side: THREE.DoubleSide });
+  const postG = new THREE.BoxGeometry(0.18, 2.6, 0.18), postM = lambert(0x9a9a9a);
+  const turn = (i) => angDiff(YAW[(i + 12) % N], YAW[(i - 12 + N) % N]);
+  let last = -99;
+  for (let i = 0; i < N; i += 2) {
+    const c = turn(i);
+    if (Math.abs(c) < 0.42 || evBad(i, 12) || i - last < 9) continue;
+    last = i;
+    const side = Math.sign(c), p = ptAt(i, side * (CFG.wallLat + 3.2), 0), y = terrainH(p.x, p.z);
+    const g = new THREE.Group(); g.position.set(p.x, y, p.z); g.rotation.y = YAW[i] + Math.PI;
+    const m = new THREE.Mesh(panel, pm); m.position.y = 2.6; if (side < 0) m.scale.x = -1; g.add(m);
+    for (const x of [-1.8, 1.8]) { const q = new THREE.Mesh(postG, postM); q.position.set(x, 1.3, 0.1); g.add(q); }
+    scene.add(g); taken.push([p.x, p.z, 4]);
+  }
+}
+// éboulement : sur une ligne droite, des rochers dévalent en travers de la piste quand un kart approche
+const ROCKFALL = (() => {
+  const bend = (i) => { let t = 0; for (let j = -20; j < 20; j += 2) t += Math.abs(angDiff(YAW[(i + j + 2 + N) % N], YAW[(i + j + N) % N])); return t; };
+  let best = null;
+  for (let i = 80; i < N - 80; i += 3) {
+    let bad = false; for (let j = -80; j <= 20; j += 5) if (evBad((i + j + N) % N, 20)) { bad = true; break; }
+    if (bad) continue;
+    const b = bend(i); if (!best || b < best.b) best = { i, b };
+  }
+  return best && { i: best.i, cool: 6, rocks: [], dir: 1 };
+})();
+const rockGeo = new THREE.IcosahedronGeometry(1, 1), rockMats = [lambert(0x8f887e), lambert(0x7a746b), lambert(0xa39b8e)];
+if (ROCKFALL) {
+  // panneau triangulaire « chutes de pierres » avant la zone, et quelques rochers déjà tombés sur les bas-côtés
+  const sign = canvasTex(128, 128, (g) => {
+    g.fillStyle = '#fff'; g.strokeStyle = '#d8231c'; g.lineWidth = 12; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(64, 10); g.lineTo(120, 112); g.lineTo(8, 112); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#222'; for (const [x, y, r] of [[52, 52, 9], [70, 66, 8], [58, 82, 11], [80, 90, 7], [44, 92, 6]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    g.fillRect(84, 46, 6, 56); g.beginPath(); g.moveTo(84, 46); g.lineTo(100, 100); g.lineTo(90, 100); g.fill();
+  });
+  for (const di of [-75, -40]) {
+    const i = (ROCKFALL.i + di + N) % N, p = ptAt(i, (CFG.wallLat + 2) * (di < -50 ? 1 : -1), 0), y = terrainH(p.x, p.z);
+    const g = new THREE.Group(); g.position.set(p.x, y, p.z); g.rotation.y = YAW[i] + Math.PI;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshLambertMaterial({ map: sign, alphaTest: 0.5, side: THREE.DoubleSide }));
+    m.position.y = 3.4; g.add(m);
+    const q = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.16), lambert(0x9a9a9a)); q.position.set(0, 1.15, 0.05); g.add(q);
+    scene.add(g);
+  }
+  for (let n = 0; n < 9; n++) {
+    const side = n % 2 ? 1 : -1, p = ptAt((ROCKFALL.i + Math.round(rnd(-25, 25)) + N) % N, side * rnd(CFG.wallLat + 2, CFG.wallLat + 14), 0);
+    const r = rnd(0.8, 2.4), m = new THREE.Mesh(rockGeo, rockMats[n % 3]);
+    m.scale.set(r, r * 0.75, r * 1.1); m.rotation.set(rnd(0, 3), rnd(0, 3), 0); m.position.set(p.x, terrainH(p.x, p.z) + r * 0.4, p.z); scene.add(m);
+  }
+  camSpots.rockfall = { from: ptAt((ROCKFALL.i - 30 + N) % N, -5, 5), to: ptAt(ROCKFALL.i, 0, 2) };
+}
+// colis parachuté : une boîte dorée descend du ciel loin devant le joueur ; elle contient un objet rare
+const crateTex = canvasTex(64, 64, (g) => {
+  g.fillStyle = '#ffcf33'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#b8780a'; g.fillRect(0, 0, 64, 6); g.fillRect(0, 58, 64, 6); g.fillRect(0, 0, 6, 64); g.fillRect(58, 0, 6, 64);
+  g.fillStyle = '#fff'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('★', 32, 35);
+});
+const chuteTex = canvasTex(128, 32, (g) => { for (let n = 0; n < 8; n++) { g.fillStyle = n % 2 ? '#e8342c' : '#f6f2e8'; g.fillRect(n * 16, 0, 16, 32); } });
+const CRATE = { t: 0, next: 30, box: null };
+function dropCrate() {
+  const i = (player.idx + 115) % N;
+  if (nearTunnel(i, 10)) { CRATE.next = 4; return; }      // pas dans le tunnel : on réessaie un peu plus tard
+  const p = ptAt(i, rnd(-5, 5), 0), g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshLambertMaterial({ map: crateTex })); g.add(box);
+  const chute = new THREE.Mesh(new THREE.SphereGeometry(3.4, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ map: chuteTex, side: THREE.DoubleSide }));
+  chute.position.y = 5.5; g.add(chute);
+  const lp = []; for (let n = 0; n < 4; n++) { const a = n * Math.PI / 2 + 0.78; lp.push(new THREE.Vector3(0, 0.9, 0), new THREE.Vector3(Math.cos(a) * 3.2, 5.6, Math.sin(a) * 3.2)); }
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lp), new THREE.LineBasicMaterial({ color: 0x333333 })));
+  g.position.set(p.x, p.y + 48, p.z); scene.add(g);
+  CRATE.box = { g, chute, x: p.x, z: p.z, y0: p.y + 1.2, t: 0, landed: false };
+  flash('COLIS PARACHUTÉ !'); sfx(520, 0.12, 'triangle', 0.06); setTimeout(() => sfx(780, 0.18, 'triangle', 0.06), 130);
+}
+function updateEvents(dt, now) {
+  if (state !== 'race') return;
+  // colis
+  CRATE.t += dt;
+  if (!CRATE.box && CRATE.t > CRATE.next) { CRATE.t = 0; CRATE.next = rnd(35, 55); dropCrate(); }
+  const c = CRATE.box;
+  if (c) {
+    c.t += dt;
+    if (!c.landed) {
+      c.g.position.y = Math.max(c.y0, c.g.position.y - dt * 10);
+      c.g.rotation.y += dt * 0.6; c.g.rotation.z = Math.sin(c.t * 2.2) * 0.12;
+      if (c.g.position.y <= c.y0) { c.landed = true; c.g.rotation.z = 0; }
+    } else {
+      c.chute.scale.multiplyScalar(Math.pow(0.02, dt)); c.chute.position.y = Math.max(0, c.chute.position.y - dt * 6);
+      c.g.rotation.y += dt * 1.5; c.g.position.y = c.y0 + Math.sin(now / 300) * 0.2;
+    }
+    for (const k of karts) {
+      if (c.g.position.y - c.y0 > 3 || Math.hypot(k.x - c.x, k.z - c.z) > 2.8) continue;
+      k.item = ['sniper', 'klaxon', 'laser', 'mega'][Math.floor(Math.random() * 4)];
+      if (k.isPlayer) { startItemRoll(); flash('OBJET RARE !'); } else if (Math.hypot(k.x - player.x, k.z - player.z) < 80) flash(`${k.name} A PRIS LE COLIS`);
+      scene.remove(c.g); CRATE.box = null; break;
+    }
+    if (CRATE.box && c.t > 30) { scene.remove(c.g); CRATE.box = null; }
+  }
+  // éboulement
+  const R = ROCKFALL;
+  if (!R) return;
+  R.cool -= dt;
+  if (R.cool <= 0 && karts.some((k) => { const d = (R.i - k.idx + N) % N; return d > 35 && d < 65; })) startRockfall();
+  updateRocks(dt);
+}
+function startRockfall() {
+  const R = ROCKFALL;
+  {
+    R.cool = 16; R.dir = -R.dir;
+    const near = Math.abs(((R.i - player.idx + N) % N)) < 140;
+    if (near) { flash('ÉBOULEMENT !'); SND.crash(); camShake = Math.max(camShake, 0.35); }
+    for (let n = 0; n < 4; n++) {
+      const r = rnd(2.0, 3.2), m = new THREE.Mesh(rockGeo, rockMats[n % 3]); m.scale.setScalar(r); scene.add(m);
+      R.rocks.push({ m, r, lat: R.dir * rnd(44, 52), off: rnd(-14, 14), wait: n * rnd(0.5, 0.9), v: rnd(14, 19), vy: 0, y: 6 + n * 2 });
+    }
+  }
+}
+function updateRocks(dt) {
+  const R = ROCKFALL;
+  for (let n = R.rocks.length - 1; n >= 0; n--) {
+    const k0 = R.rocks[n];
+    if (k0.wait > 0) { k0.wait -= dt; k0.m.visible = false; continue; }
+    k0.m.visible = true;
+    k0.lat -= R.dir * k0.v * dt;
+    const i = (R.i + Math.round(k0.off / 1.9) + N) % N, p = ptAt(i, k0.lat, 0);
+    const gy = Math.abs(k0.lat) < CFG.grassHalf ? p.y : Math.max(p.y, terrainH(p.x, p.z));
+    k0.vy -= 30 * dt; k0.y += k0.vy * dt;
+    if (k0.y < 0) { k0.y = 0; if (k0.vy < -6) { k0.vy = -k0.vy * 0.45; if (Math.hypot(p.x - player.x, p.z - player.z) < 90) SND.bump(); } else k0.vy = 0; }
+    k0.m.position.set(p.x, gy + k0.r * 0.9 + k0.y, p.z);
+    k0.m.rotation.x += R.dir * k0.v * dt / k0.r; k0.m.rotation.z += dt;
+    for (const k of karts) {
+      if (k.spinT > 0 || k.hop > 2.5) continue;
+      if (Math.hypot(k.x - p.x, k.z - p.z) < k0.r + 1.3) {
+        knockOut(k, -S[i].x * R.dir, -S[i].z * R.dir, k.isPlayer, 2);
+        if (k.isPlayer) flash('ÉCRABOUILLÉ !');
+      }
+    }
+    if (Math.abs(k0.lat) > 56 || (R.dir > 0 ? k0.lat < -50 : k0.lat > 50)) { scene.remove(k0.m); R.rocks.splice(n, 1); }
+  }
+}
+function clearEvents() {
+  if (CRATE.box) scene.remove(CRATE.box.g);
+  CRATE.box = null; CRATE.t = 0; CRATE.next = 30;
+  if (ROCKFALL) { for (const r of ROCKFALL.rocks) scene.remove(r.m); ROCKFALL.rocks.length = 0; ROCKFALL.cool = 6; }
+}
+
 // ---------------------------------------------------------------- objets
 const qTex = canvasTex(64, 64, (g) => {
   g.fillStyle = '#ffd23a'; g.fillRect(0, 0, 64, 64);
@@ -1928,10 +2097,15 @@ const ITEMS = {
   flaque: { label: 'Flaque', icon: '🛢️' },
   gant: { label: 'Gant', icon: '🥊' },
   mega: { label: 'Méga-bond', icon: '🚀' },
+  sniper: { label: 'Lunette', icon: '🎯' },
+  laser: { label: 'Rétrécisseur', icon: '🔫' },
+  klaxon: { label: 'Klaxon géant', icon: '📯' },
 };
 // tirage d'un objet : 40 % turbo, 25 % flaque, 35 % gant
 // tirage : 35 % turbo, 22 % flaque, 30 % gant, 13 % méga-bond
-const drawItem = () => { const r = Math.random(); return r < 0.35 ? 'turbo' : r < 0.57 ? 'flaque' : r < 0.87 ? 'gant' : 'mega'; };
+// 14/12 : 24 % turbo, 13 % flaque, 21 % gant, 10 % méga-bond, 10 % lunette, 12 % rétrécisseur, 10 % klaxon
+const DRAW = [['turbo', 0.24], ['flaque', 0.13], ['gant', 0.21], ['mega', 0.10], ['sniper', 0.10], ['laser', 0.12], ['klaxon', 0.10]];
+const drawItem = () => { let r = Math.random(); for (const [n, w] of DRAW) { if ((r -= w) < 0) return n; } return 'turbo'; };
 const puddles = [];
 const puddleGeo = new THREE.CylinderGeometry(1.8, 1.8, 0.06, 16);
 const puddleMat = new THREE.MeshLambertMaterial({ color: 0x1a1020 });
@@ -1948,6 +2122,12 @@ function useItem(k, back = false) {
     k.punch = { t: 0, dir: back ? -1 : 1, hit: new Set() };
     if (k.isPlayer) SND.punch();
   }
+  if (k.item === 'sniper') {
+    if (k.isPlayer) { aim = { t: 0, ox: 0, oy: 0, yaw: k.heading, pitch: 0 }; SND.scope(); }
+    else { k.aiAim = { t: 0, target: targetAhead(k, 180) }; if (k.aiAim.target === player) { flash('ON TE VISE !'); SND.scope(); } }
+  }
+  if (k.item === 'laser') fireLaser(k);
+  if (k.item === 'klaxon') honk(k);
   if (k.item === 'turbo') { k.boostT = 1.5; k.boostKind = 'item'; if (k.isPlayer) SND.boost(true); }
   if (k.item === 'flaque') {
     const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
@@ -2116,11 +2296,194 @@ function updatePunches(dt) {
     if (pu.t >= T3) k.punch = null;
   }
 }
+// ---------------------------------------------------------------- objets du 14/12 : lunette de tir, rétrécisseur, klaxon géant
+// un kart touché de plein fouet (tir, gros choc) : pièces perdues, salto, étoiles
+function knockOut(o, fx, fz, withPlayer, coins = 3) {
+  if (o.mega) return false;
+  loseCoins(o, coins); o.vh = 13; o.hop = Math.max(o.hop, 0.01); o.spinT = 1.4; o.speed *= 0.25;
+  o.drifting = false; o.driftCharge = 0; o.boostT = 0; o.wantDrift = false;
+  o.kvx += fx * 16; o.kvz += fz * 16; o.flipT = 0.7; o.dizzyT = 2.2;
+  showPow(o.x, o.y + 2.5, o.z); hitStop = Math.max(hitStop, 0.09);
+  if (withPlayer) { camShake = 0.7; SND.crash(); }
+  return true;
+}
+// le kart le plus proche devant, dans un cône étroit
+function targetAhead(k, range) {
+  const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
+  let best = null, bd = 1e9;
+  for (const o of karts) {
+    if (o === k || o.finished) continue;
+    const rx = o.x - k.x, rz = o.z - k.z, along = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
+    if (along > 8 && along < range && side < 3 + along * 0.09 && along < bd) { best = o; bd = along; }
+  }
+  return best;
+}
+// traînées de tir (lignes qui s'effacent)
+const tracers = [];
+function tracer(a, b, color = 0xfff2a0, life = 0.35) {
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
+    new THREE.LineBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  l.frustumCulled = false; scene.add(l); tracers.push({ l, t: 0, life });
+}
+// tir : rayon depuis o dans la direction d ; touche le premier kart à moins de ~1,7 m de la ligne
+function shoot(k, o, d, sure) {
+  let hit = null, ht = 320;
+  for (const t of karts) {
+    if (t === k) continue;
+    const vx = t.x - o.x, vy = (t.y || 0) + 1 - o.y, vz = t.z - o.z, along = vx * d.x + vy * d.y + vz * d.z;
+    if (along < 3 || along > ht) continue;
+    const px = vx - d.x * along, py = vy - d.y * along, pz = vz - d.z * along;
+    if (Math.hypot(px, py, pz) < 1.7 + along * 0.004) { hit = t; ht = along; }
+  }
+  if (sure === false) hit = null;
+  const end = o.clone().addScaledVector(d, hit ? ht : 320);
+  tracer(o, end);
+  for (let n = 0; n < 8; n++) spawnParticle(o.x + d.x * 2, o.y + d.y * 2, o.z + d.z * 2, { size: 0.9, size1: 0.1, life: 0.12, g: 0,
+    vx: d.x * 20 + (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, vz: d.z * 20 + (Math.random() - 0.5) * 6, cols: FLAME.item });
+  const near = k.isPlayer || (hit && hit.isPlayer) || Math.hypot(k.x - player.x, k.z - player.z) < 120;
+  if (near) SND.shot();
+  if (hit) {
+    knockOut(hit, d.x, d.z, k.isPlayer || hit.isPlayer, 4);
+    if (k.isPlayer) { flash('EN PLEIN DANS LE MILLE !'); hitStop = 0.2; }
+    else if (hit.isPlayer) flash(`${k.name} T'A EU !`);
+  } else if (k.isPlayer) flash('RATÉ !');
+  return hit;
+}
+// visée du joueur : la caméra passe en lunette (zoom), le viseur balaie tout seul, on corrige avec les flèches
+let aim = null;
+const scopeEl = document.getElementById('scope'), scopeBar = scopeEl.querySelector('.bar i');
+const AIM_T = 6;
+function updateAim(inp, dt) {
+  aim.t += dt;
+  const sm = player.speedMul, drive = aiInput(player, dt); player.speedMul = sm;   // le kart roule tout seul pendant qu'on vise
+  const up = (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0) - (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0);
+  aim.ox = clamp(aim.ox - inp.steer * dt * 0.32, -0.45, 0.45);
+  aim.oy = clamp(aim.oy + up * dt * 0.16, -0.12, 0.18);
+  const t = aim.t;
+  aim.yaw = player.heading + aim.ox + Math.sin(t * 1.6) * 0.045 + Math.sin(t * 3.7 + 1) * 0.018;
+  aim.pitch = aim.oy + Math.sin(t * 2.2 + 0.5) * 0.022 + Math.sin(t * 5.1) * 0.008;
+  scopeEl.classList.add('on'); scopeBar.style.width = (100 * (1 - t / AIM_T)).toFixed(1) + '%';
+  if ((inp.itemPressed && t > 0.25) || t > AIM_T || player.spinT > 0 || state !== 'race') {
+    const d = new THREE.Vector3(Math.sin(aim.yaw) * Math.cos(aim.pitch), Math.sin(aim.pitch), Math.cos(aim.yaw) * Math.cos(aim.pitch));
+    if (player.spinT <= 0 && state === 'race') shoot(player, camera.position.clone().addScaledVector(d, 1), d);
+    aim = null; scopeEl.classList.remove('on');
+  }
+  return { ...drive, itemPressed: false, tailPressed: false, driftPressed: false };
+}
+// visée des adversaires : un rayon rouge de visée pendant 1,3 s, puis le tir (60 % de réussite)
+const sightMat = new THREE.LineBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.8 });
+function updateAiAims(dt) {
+  for (const k of karts) {
+    if (!k.aiAim) { if (k.sight) k.sight.visible = false; continue; }
+    const a = k.aiAim; a.t += dt;
+    if (!k.sight) { k.sight = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), sightMat); k.sight.frustumCulled = false; scene.add(k.sight); }
+    const o = new THREE.Vector3(k.x + Math.sin(k.heading) * 1.5, (k.y || 0) + 1.8, k.z + Math.cos(k.heading) * 1.5);
+    const tg = a.target, tp = tg ? new THREE.Vector3(tg.x, (tg.y || 0) + 1, tg.z) : o.clone().add(new THREE.Vector3(Math.sin(k.heading) * 80, 0, Math.cos(k.heading) * 80));
+    const pos = k.sight.geometry.attributes.position; pos.setXYZ(0, o.x, o.y, o.z); pos.setXYZ(1, tp.x, tp.y, tp.z); pos.needsUpdate = true;
+    k.sight.visible = Math.floor(a.t * 12) % 3 !== 0;
+    if (a.t > 1.3 || k.spinT > 0) {
+      k.sight.visible = false; k.aiAim = null;
+      if (k.spinT > 0) continue;
+      const d = tp.clone().sub(o).normalize();
+      shoot(k, o, d, tg && Math.random() < 0.6 && targetAhead(k, 220) === tg);
+    }
+  }
+}
+// rétrécisseur : un éclair vert qui file droit devant ; le kart touché devient minuscule (et lent) pendant 6 s
+const bolts = [];
+const boltGeo = new THREE.CylinderGeometry(0.22, 0.22, 4.5, 8); boltGeo.rotateX(Math.PI / 2);
+const boltMat = new THREE.MeshBasicMaterial({ color: 0x9dff6a });
+const boltGlow = glow(0x5dff3a);
+function fireLaser(k) {
+  const fx = Math.sin(k.heading), fz = Math.cos(k.heading), v = 150 + Math.max(0, k.speed);
+  const m = new THREE.Group(), core = new THREE.Mesh(boltGeo, boltMat), g = new THREE.Sprite(boltGlow);
+  g.scale.set(4, 4, 1); m.add(core, g); m.rotation.y = k.heading; scene.add(m);
+  bolts.push({ m, x: k.x + fx * 3, y: (k.y || 0) + 1.1, z: k.z + fz * 3, vx: fx * v, vz: fz * v, t: 0, owner: k });
+  if (k.isPlayer || Math.hypot(k.x - player.x, k.z - player.z) < 90) SND.zap();
+}
+function updateBolts(dt) {
+  for (let n = bolts.length - 1; n >= 0; n--) {
+    const b = bolts[n]; b.t += dt;
+    b.x += b.vx * dt; b.z += b.vz * dt; b.m.position.set(b.x, b.y, b.z);
+    if (Math.random() < 0.7) spawnParticle(b.x, b.y, b.z, { size: 0.8, size1: 0.1, life: 0.25, g: 0, cols: [C3(0xffffff), C3(0xb8ff9a), C3(0x5dff3a), C3(0x1a8a10)] });
+    let done = b.t > 1.2;
+    for (const o of karts) {
+      if (o === b.owner || done) continue;
+      if (Math.hypot(o.x - b.x, o.z - b.z) < 2.3 && Math.abs((o.y || 0) + 1 - b.y) < 2.2) {
+        done = true;
+        o.shrinkT = 6; o.speed *= 0.6;
+        for (let q = 0; q < 24; q++) { const a = Math.random() * 6.28, v = 4 + Math.random() * 6;
+          spawnParticle(o.x, (o.y || 0) + 1, o.z, { size: 0.7, size1: 0.1, life: 0.5, g: 2, vx: Math.cos(a) * v, vy: Math.random() * 6, vz: Math.sin(a) * v, cols: [C3(0xffffff), C3(0xb8ff9a), C3(0x5dff3a), C3(0x1a8a10)] }); }
+        if (o.isPlayer) { flash('RÉTRÉCI !'); SND.shrink(); } else if (b.owner.isPlayer) { flash('MINUSCULE !'); SND.shrink(); }
+      }
+    }
+    if (done) { scene.remove(b.m); bolts.splice(n, 1); }
+  }
+  // karts rétrécis : petite taille, et on peut les écraser en leur roulant dessus
+  for (const k of karts) {
+    const want = k.shrinkT > 0 ? 0.45 : 1;
+    if (k.shrinkT > 0) {
+      k.shrinkT -= dt;
+      for (const o of karts) {
+        if (o === k || o.shrinkT > 0 || k.spinT > 0) continue;
+        if (Math.hypot(o.x - k.x, o.z - k.z) < 1.9 && o.speed > 8) {
+          k.spinT = 1.2; k.speed = 0; loseCoins(k, 2); k.shrinkT = Math.min(k.shrinkT, 0.6);
+          showPow(k.x, (k.y || 0) + 1.5, k.z);
+          if (k.isPlayer || o.isPlayer) { SND.crash(); flash(o.isPlayer ? 'ÉCRASÉ !' : 'TU T\'ES FAIT ÉCRASER !'); }
+        }
+      }
+    }
+    const s = k.group.scale.x;
+    if (Math.abs(s - want) > 0.001) k.group.scale.setScalar(lerp(s, want, 1 - Math.pow(0.002, dt)));
+  }
+}
+// klaxon géant : onde de choc qui fait valser tous les karts proches
+const hornWord = wordTex('TÛÛT!', '#ffe14a', '#d06a00');
+const hornRing = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffd060 }));
+const hornBubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: hornWord, transparent: true, depthTest: false }));
+hornRing.visible = hornBubble.visible = false; hornBubble.renderOrder = 10; scene.add(hornRing, hornBubble);
+let hornT = 1, hornK = null;
+function honk(k) {
+  hornT = 0; hornK = k; hornRing.visible = hornBubble.visible = true;
+  if (k.isPlayer || Math.hypot(k.x - player.x, k.z - player.z) < 100) SND.horn();
+  let n = 0;
+  for (const o of karts) {
+    if (o === k || o.mega) continue;
+    const dx = o.x - k.x, dz = o.z - k.z, d = Math.hypot(dx, dz);
+    if (d > 24 || Math.abs((o.y || 0) - (k.y || 0)) > 4) continue;
+    const f = 1 - d / 24, nx = dx / (d || 1), nz = dz / (d || 1);
+    o.spinT = Math.max(o.spinT, 0.6 + f * 0.6); o.dizzyT = Math.max(o.dizzyT || 0, 1.2); o.speed *= 0.5;
+    o.kvx += nx * (10 + 18 * f); o.kvz += nz * (10 + 18 * f); o.vh = Math.max(o.vh || 0, 5 * f); o.hop = Math.max(o.hop, 0.01);
+    loseCoins(o, 1); n++;
+    if (o.isPlayer) { camShake = 0.6; flash('QUEL VACARME !'); }
+  }
+  if (k.isPlayer) { camShake = Math.max(camShake, 0.4); if (n) flash(n > 1 ? `${n} KARTS SECOUÉS !` : 'SECOUÉ !'); }
+}
+function updateHorn(dt) {
+  if (hornT >= 1) return;
+  hornT += dt / 0.8;
+  const k = hornK, sz = 4 + hornT * 52;
+  hornRing.position.set(k.x, (k.y || 0) + 1, k.z); hornRing.scale.set(sz, sz, 1); hornRing.material.opacity = 1 - hornT;
+  const pop = hornT < 0.15 ? hornT / 0.15 * 1.3 : 1.3 - Math.min(0.3, (hornT - 0.15));
+  hornBubble.position.set(k.x, (k.y || 0) + 5, k.z); hornBubble.scale.set(7 * pop, 7 * pop, 1); hornBubble.material.opacity = hornT < 0.7 ? 1 : (1 - hornT) / 0.3;
+  if (hornT >= 1) hornRing.visible = hornBubble.visible = false;
+}
+function updateShots(dt) {
+  for (let n = tracers.length - 1; n >= 0; n--) {
+    const t = tracers[n]; t.t += dt;
+    t.l.material.opacity = Math.max(0, 1 - t.t / t.life);
+    if (t.t > t.life) { scene.remove(t.l); t.l.geometry.dispose(); tracers.splice(n, 1); }
+  }
+  updateAiAims(dt); updateBolts(dt); updateHorn(dt);
+}
 function clearItems() {
   for (const p of puddles) scene.remove(p.mesh);
   puddles.length = 0;
   for (const b of itemBoxes) b.respawn = 0;
   for (const p of pows) { p.t = 1; p.sp.visible = false; }
+  for (const b of bolts) scene.remove(b.m);
+  bolts.length = 0; aim = null; scopeEl.classList.remove('on'); hornT = 1; hornRing.visible = hornBubble.visible = false;
+  for (const k of karts) { k.aiAim = null; k.shrinkT = 0; k.group.scale.setScalar(1); }
 }
 
 // ---------------------------------------------------------------- étincelles
@@ -2312,7 +2675,7 @@ function updateKart(k, inp, dt) {
   }
   k.immuneT -= dt;
   const offroad = Math.abs(k.lat) > CFG.roadHalf + CFG.curbW;
-  let maxS = (offroad ? CFG.offroadMax : CFG.maxSpeed) * k.speedMul * (1 + 0.006 * (k.coins || 0));
+  let maxS = (offroad ? CFG.offroadMax : CFG.maxSpeed) * k.speedMul * (1 + 0.006 * (k.coins || 0)) * (k.shrinkT > 0 ? 0.72 : 1);
   if (k.boostT > 0) { k.boostT -= dt; maxS = CFG.boostSpeed; }
   if (k.megaCharge > 0) { k.megaCharge -= dt; if (k.megaCharge <= 0) megaLaunch(k); }
   if (k.mega) { maxS = MEGA.speed + 4; k.speed = Math.max(k.speed, MEGA.speed); }
@@ -2585,6 +2948,14 @@ function aiInput(k, dt) {
     }
     a.itemT -= dt;
     if (a.itemT < -10) { itemPressed = true; a.itemT = 2; }  // ne le garde pas éternellement
+  } else if (k.item === 'sniper' || k.item === 'laser') {
+    a.itemT -= dt;
+    if (a.itemT < 0 && targetAhead(k, k.item === 'sniper' ? 160 : 70)) { itemPressed = true; a.itemT = 2 + Math.random() * 2; }
+    if (a.itemT < -12) { itemPressed = true; a.itemT = 2; }
+  } else if (k.item === 'klaxon') {
+    a.itemT -= dt;
+    if (a.itemT < 0 && karts.some((o) => o !== k && Math.hypot(o.x - k.x, o.z - k.z) < 13)) { itemPressed = true; a.itemT = 2; }
+    if (a.itemT < -15) { itemPressed = true; a.itemT = 2; }
   } else if (k.item) { a.itemT -= dt; if (a.itemT < 0) { itemPressed = true; a.itemT = 1 + Math.random() * 4; } }
   // coup de queue si un adversaire roule collé à côté ; figure en l'air sur un tremplin
   let tailPressed = false;
@@ -2834,6 +3205,11 @@ const SND = {
     debris(0.07, 0, 9);
     duck(0.7, 0.8);
   },
+  scope() { tone(900, 1400, 0.08, { type: 'square', vol: 0.04 }); tone(1400, 1400, 0.06, { type: 'square', vol: 0.03, d: 0.1 }); noise(0.12, { vol: 0.05, type: 'highpass', f0: 3000, d: 0.02 }); },
+  shot() { noise(0.5, { vol: 0.35, type: 'lowpass', f0: 4000, f1: 150, q: 0.7 }); tone(140, 35, 0.45, { type: 'sawtooth', vol: 0.14 }); noise(1.2, { vol: 0.06, type: 'bandpass', f0: 600, f1: 200, q: 0.6, d: 0.15 }); duck(0.5, 0.4); },
+  zap() { tone(2400, 300, 0.35, { type: 'sawtooth', vol: 0.06, vib: 40 }); tone(1800, 200, 0.3, { type: 'square', vol: 0.04, d: 0.03 }); },
+  shrink() { tone(1200, 2600, 0.5, { type: 'triangle', vol: 0.07, vib: 18 }); tone(600, 1800, 0.5, { type: 'sine', vol: 0.05, d: 0.05 }); },
+  horn() { for (const [f, d] of [[233, 0], [294, 0], [349, 0], [233, 0.55], [294, 0.55], [349, 0.55]]) tone(f, f * 0.98, 0.45, { type: 'sawtooth', vol: 0.06, d, vib: 4 }); duck(0.6, 1.0); },
   punch() { noise(0.18, { vol: 0.12, type: 'bandpass', f0: 350, f1: 2200, q: 1.5 }); tone(170, 340, 0.22, { type: 'triangle', vol: 0.08, vib: 22 }); },
   spin() { noise(0.35, { vol: 0.2, type: 'bandpass', f0: 1500, f1: 350, q: 1 }); tone(1100, 260, 0.7, { vol: 0.07, vib: 9, d: 0.05 }); },
   slip() { noise(0.55, { vol: 0.13, type: 'bandpass', f0: 400, f1: 2600, q: 1.1, attack: 0.03 }); tone(330, 660, 0.35, { type: 'triangle', vol: 0.05, attack: 0.02 }); },
@@ -3068,7 +3444,13 @@ function updateCamera(dt, snap = false) {
   if (snap || k.mega) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.0004, dt));
   camera.lookAt(k.x + fx * 5, k.groundY + 1.6 + up, k.z + fz * 5);
   if (CAMQ && camSpots[CAMQ]) { camera.position.copy(camSpots[CAMQ].from); camera.lookAt(camSpots[CAMQ].to); }
-  const fov = 65 + (k.mega ? 13 : k.boostT > 0 ? 7 : 0);
+  if (aim) {   // lunette : vue depuis le nez du kart, dans la direction visée
+    const cx = k.x + Math.sin(k.heading) * 2.6, cz = k.z + Math.cos(k.heading) * 2.6, cy = (k.y || 0) + 2.0;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(cx + Math.sin(aim.yaw) * Math.cos(aim.pitch) * 10, cy + Math.sin(aim.pitch) * 10, cz + Math.cos(aim.yaw) * Math.cos(aim.pitch) * 10);
+    camera.fov = 13;
+  }
+  const fov = aim ? 13 : 65 + (k.mega ? 13 : k.boostT > 0 ? 7 : 0);
   if (camShake > 0) {   // tremblement après un coup de gant
     camShake = Math.max(0, camShake - dt * 1.6);
     camera.position.x += (Math.random() - 0.5) * camShake * 1.4; camera.position.y += (Math.random() - 0.5) * camShake;
@@ -3087,7 +3469,7 @@ function updateCamera(dt, snap = false) {
 // ---------------------------------------------------------------- boucle
 let state = 'countdown', paused = false, raceTime = 0, countT = 3.6, lastBeep = 4, finishShownT = 0, startPress = null;
 function restart() {
-  placeOnGrid(); clearItems();
+  placeOnGrid(); clearItems(); clearEvents();
   state = 'countdown'; paused = false; raceTime = 0; countT = 3.6; lastBeep = 4; finishShownT = 0; startPress = null;
   resetCoins();
   $('results').style.display = 'none'; $('center').textContent = '';
@@ -3101,7 +3483,7 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, player, keys, onPress, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
+window.KART = { karts, player, keys, onPress, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
   // avance rapide sans dessiner (seule la dernière image est affichée)
   step(n) { skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; last = Math.min(last, performance.now()); } };
 let skipRender = false;
@@ -3125,6 +3507,10 @@ function tick(now) {
       if (res === 1) { player.boostT = 1.1; player.boostKind = 'orange'; SND.boost(true); flash('DÉPART CANON !'); }
       if (res === -1) { player.stallT = 1.2; SND.stall(); flash('CALÉ !'); }
       for (const k of karts) if (k !== player) { const r = Math.random(); if (r < 0.35) { k.boostT = 0.9; k.boostKind = 'orange'; } else if (r > 0.92) k.stallT = 0.8; }
+      // développement : ?item=sniper (objet donné au départ et utilisé 1,5 s après) ; &all=1 : les adversaires reçoivent des objets au hasard en boucle
+      const IQ = new URLSearchParams(location.search);
+      if (IQ.get('item')) { player.item = IQ.get('item'); setTimeout(() => onPress('KeyE'), 1500); }
+      if (IQ.get('all')) setInterval(() => { for (const k of karts) if (k !== player && !k.item) k.item = ['sniper', 'laser', 'klaxon'][Math.floor(Math.random() * 3)]; }, 500);
     }
   } else {
     raceTime += dt;
@@ -3135,7 +3521,7 @@ function tick(now) {
   for (const k of karts) {
     let i;
     if (!racing) i = NOINPUT;
-    else if (k.isPlayer) i = (player.finished || window.KART.autopilot) ? aiInput(k, dt) : inp;
+    else if (k.isPlayer) i = (player.finished || window.KART.autopilot) ? aiInput(k, dt) : aim ? updateAim(inp, dt) : inp;
     else i = aiInput(k, dt);
     updateKart(k, i, dt);
   }
@@ -3178,6 +3564,8 @@ function tick(now) {
   }
 
   updatePunches(dt);
+  updateShots(dt);
+  updateEvents(dt, now);
   updatePows(dt);
 
   // boîtes d'objets
