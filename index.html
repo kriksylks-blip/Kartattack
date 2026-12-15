@@ -78,11 +78,8 @@
   #results .me { color: #ffd84a; }
   #results p { text-align: center; font-size: 15px; margin: 14px 0 0; font-weight: normal; }
 
-  /* traits de vitesse pendant le turbo */
-  #speedlines { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
-    background: repeating-conic-gradient(from var(--a, 0deg) at 50% 58%, rgba(255,255,255,.45) 0deg .3deg, transparent .3deg 9deg);
-    -webkit-mask: radial-gradient(ellipse 70% 65% at 50% 58%, transparent 68%, #000 100%);
-            mask: radial-gradient(ellipse 70% 65% at 50% 58%, transparent 68%, #000 100%); }
+  /* traits de vitesse façon manga, cases d'impact (dessinés chaque image dans un canvas) */
+  #manga { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   /* ---- commandes tactiles (téléphone / tablette) ---- */
   body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
   #touch, #rotate { display: none; }
@@ -137,17 +134,17 @@
 <div id="scope"><div class="ring"></div><div class="h"></div><div class="v"></div><div class="h2"></div><div class="dot"></div>
   <div class="hint">← → ↑ ↓ : viser — E : TIRER</div><div class="bar"><i></i></div></div>
 <canvas class="hud" id="minimap" width="190" height="190"></canvas>
-<div id="speedlines"></div>
+<canvas id="manga"></canvas>
 <div class="hud" id="center"></div>
 <div class="hud" id="help">
   <b>Commandes</b><br>
   ↑ / W : accélérer — ↓ / S : freiner, reculer<br>
   ← → / A D : tourner<br>
   Espace ou Maj : saut + dérapage (appuie en tournant ; garde la direction, lâche-la = turbo)<br>
-  E : utiliser l'objet (gant + ↓ : frappe derrière ; lunette : flèches pour viser, E pour tirer) — F : coup de queue — R : recommencer — Échap : pause<br>
+  E : utiliser l'objet (gant + ↓ : frappe derrière ; lunette : flèches pour viser, E pour tirer) — F : coup de batte — R : recommencer — Échap : pause<br>
   En l'air sur un tremplin : Espace = figure (turbo) — accélère pile au « 1 » pour un départ canon<br>
   P : rendu rétro (basse résolution) on/off — M : son — N : musique — H : cacher l'aide<br>
-  Manette : A/RT accélérer, B/LT freiner, RB/X déraper, LB objet, Y coup de queue
+  Manette : A/RT accélérer, B/LT freiner, RB/X déraper, LB objet, Y coup de batte
 </div>
 <div class="hud" id="results"></div>
 <div id="touch">
@@ -155,7 +152,7 @@
   <div class="tb" id="bDrift" data-k="Space">DÉRAPAGE</div>
   <div class="tb" id="bBrake" data-k="ArrowDown">FREIN</div>
   <div class="tb" id="bItem" data-k="KeyE">OBJET</div>
-  <div class="tb" id="bTail" data-k="KeyF">QUEUE</div>
+  <div class="tb" id="bTail" data-k="KeyF">BATTE</div>
   <div class="tb" id="bPause" data-k="Escape">II</div>
 </div>
 <div id="rotate"><div>📱 ↻<br>Tourne ton téléphone<br>en mode paysage</div></div>
@@ -1786,7 +1783,14 @@ const DRIVERS = {
   // 0-7 : tour complet tous les 45° ; 8 : dos, nez légèrement à droite (~20°) ; 9 : son miroir (nez légèrement à gauche)
   fox: { dims: [[244, 326], [302, 330], [366, 332], [304, 335], [254, 327], [332, 334], [356, 341], [312, 343], [269, 330], [269, 330]],
     ppu: 95 },        // ppu : pixels par mètre (le kart de face fait ~2,6 m de large)
+  // concurrents (15/12, Flow comme le renard) : 8 vues, celles du côté droit en miroir (tools/slice_turn.py --mirror)
+  bolt: { dims: [[269,337],[323,336],[334,329],[311,333],[271,330],[311,333],[334,329],[323,336]], ppu: 95 },
+  kiki: { dims: [[313,320],[330,321],[329,321],[314,327],[305,319],[314,327],[329,321],[330,321]], ppu: 95 },
+  rex: { dims: [[255,316],[327,314],[343,314],[308,317],[272,317],[308,317],[343,314],[327,314]], ppu: 95 },
+  nova: { dims: [[252,331],[306,329],[351,326],[303,327],[244,312],[303,327],[351,326],[306,329]], ppu: 95 },
+  zip: { dims: [[233,309],[299,315],[348,313],[303,319],[222,303],[303,319],[348,313],[299,315]], ppu: 95 },
 };
+const DRIVER_OF = { Bolt: 'bolt', Kiki: 'kiki', Rex: 'rex', Nova: 'nova', Zip: 'zip', Toi: 'fox' };
 for (const [name, d] of Object.entries(DRIVERS)) {
   d.tex = d.dims.map((_, n) => loadTex(`sprites/${name}_${n}.png`, false));
   // mêmes vues avec les crampons des pneus décalés d'un quart de tour (tools/wheels.py)
@@ -1826,7 +1830,7 @@ function setDriver(k, name) {
   k.group.add(k.sprite);
 }
 const _q = new THREE.Quaternion();
-setDriver(player, 'fox');
+for (const k of karts) setDriver(k, DRIVER_OF[k.name] || 'fox');
 // feux stop : deux halos rouges à l'arrière, allumés au freinage
 const brakeTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -1851,15 +1855,22 @@ function updateDriverSprites() {
       const behind = -(Math.sin(k.heading) * bx + Math.cos(k.heading) * bz) > 0;
       for (const l of k.brakeLights) l.visible = !!k.braking && behind;
     }
+    // noirci de suie après un K.O. (façon dessin animé), avec une fumée noire qui s'échappe
+    if (k.sootT > 0) {
+      k.sootT -= 1 / 60;
+      if (Math.random() < 0.3) spawnSmoke(k.x + (Math.random() - 0.5), (k.y || 0) + 1.8, k.z + (Math.random() - 0.5), { color: 0x2a2a2a, size: 0.4, size1: 1.5, life: 0.8, vy: 2.6, alpha: 0.7 });
+    }
     if (!k.sprite) continue;
+    k.sprite.material.color.setScalar(1 - clamp((k.sootT || 0) / 1.5, 0, 1) * 0.72);
     // le sprite pivote un peu vers le virage dès qu'on braque (≈ 20° braquage à fond), en plus du dérapage
     const vis = k.heading + k.body.rotation.y - k.steerVis * 0.36;
     const toKart = Math.atan2(k.x - camera.position.x, k.z - camera.position.z);
     // 16 directions : une vue tous les 22,5° juste derrière le kart, tous les 45° ailleurs
     let s16 = Math.round(angDiff(vis, toKart) / (Math.PI / 8));
     let n;
-    if (s16 === 1) n = 9;                                   // nez légèrement à gauche
-    else if (s16 === -1) n = 8;                             // nez légèrement à droite
+    const rear20 = k.driver.dims.length > 8;               // vues arrière à ±20° (le renard seulement)
+    if (s16 === 1) n = rear20 ? 9 : 4;                      // nez légèrement à gauche
+    else if (s16 === -1) n = rear20 ? 8 : 4;                // nez légèrement à droite
     else {
       if (s16 % 2) s16 -= Math.sign(s16);                   // pas de vue intermédiaire ici : on prend la plus proche côté arrière
       n = ((4 - s16 / 2) % 8 + 8) % 8;
@@ -2100,61 +2111,92 @@ function updateCoins(dt) {
   coinMesh.instanceMatrix.needsUpdate = true;
 }
 
-// coup de queue : l'adversaire collé à gauche ou à droite est éjecté sur le côté ;
-// s'il finit dans les barrières, celui qui a frappé gagne un turbo
-// traînée en arc du coup de queue : demi-anneau dégradé posé à plat autour du kart, qui tourne avec lui et s'efface
-const swooshTex = canvasTex(256, 32, (g, w, h) => {
-  const gr = g.createLinearGradient(0, 0, w, 0);
-  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(210,240,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,1)');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, 'rgba(0,0,0,1)'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,1)');
-  g.globalCompositeOperation = 'destination-out'; g.fillStyle = v; g.fillRect(0, 0, w, h);
-});
-function swooshFor(k) {
-  if (k.swoosh) return k.swoosh;
-  const geo = new THREE.RingGeometry(1.3, 2.7, 40, 1, 0, Math.PI * 1.3);
-  const uv = geo.attributes.uv, pos = geo.attributes.position;          // u le long de l'arc, v dans l'épaisseur
-  for (let i = 0; i < uv.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), a = Math.atan2(y, x), r = Math.hypot(x, y);
-    uv.setXY(i, ((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 1.3), (r - 1.3) / 1.4);
+// coup de batte (15/12, remplace le coup de queue) : le pilote sort une batte de baseball, arme derrière lui
+// et balaie le côté où roule l'adversaire le plus proche ; touché, celui-ci part en salto sur le côté, sonné.
+const BAT = (() => {
+  const prof = [[0.045, 0], [0.052, 0.05], [0.038, 0.09], [0.036, 0.55], [0.06, 0.95], [0.092, 1.45], [0.1, 1.72], [0.088, 1.84], [0.045, 1.9], [0, 1.9]]
+    .map(([r, y]) => new THREE.Vector2(r * 1.5, y));
+  return { geo: new THREE.LatheGeometry(prof, 12), gripGeo: new THREE.CylinderGeometry(0.07, 0.07, 0.45, 10),
+    wood: new THREE.MeshLambertMaterial({ color: 0xd9a25a }), grip: new THREE.MeshLambertMaterial({ color: 0x2b2b30 }),
+    line: new THREE.MeshBasicMaterial({ color: 0x1a1008, side: THREE.BackSide }) };
+})();
+function batFor(k) {
+  if (k.bat) return k.bat;
+  const pivot = new THREE.Group(); pivot.rotation.order = 'YXZ';
+  const w = new THREE.Mesh(BAT.geo, BAT.wood), o = new THREE.Mesh(BAT.geo, BAT.line), gr = new THREE.Mesh(BAT.gripGeo, BAT.grip);
+  o.scale.set(1.35, 1.02, 1.35); o.position.y = -0.02; gr.position.y = 0.24;
+  pivot.add(w, o, gr); pivot.visible = false; k.group.add(pivot);
+  return (k.bat = pivot);
+}
+// l'adversaire le plus proche dans la zone balayée (côté sd = ±1, ou les deux côtés si sd = 0)
+function batTarget(k, sd) {
+  const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
+  let best = null, bd = Infinity, bs = 1;
+  for (const o of karts) {
+    if (o === k || o.mega || o.fallT > 0 || Math.abs((o.y || 0) - (k.y || 0)) > 2) continue;
+    const dx = o.x - k.x, dz = o.z - k.z, al = dx * fx + dz * fz, lt = dx * rx + dz * rz;
+    if (sd && lt * sd < -0.8) continue;
+    if (al > -3.2 && al < 4.8 && Math.abs(lt) < 5.8) { const d = dx * dx + dz * dz; if (d < bd) { bd = d; best = o; bs = Math.sign(lt) || 1; } }
   }
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: swooshTex, color: 0xbfeaff, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0, blending: THREE.AdditiveBlending }));
-  m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 5; scene.add(m);
-  return (k.swoosh = m);
+  return [best, bs];
 }
 function tailWhip(k) {
-  const fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
-  let best = null, bd = Infinity;
-  for (const o of karts) {
-    if (o === k || o.mega || Math.abs((o.y || 0) - (k.y || 0)) > 1.5) continue;
-    const dx = o.x - k.x, dz = o.z - k.z, al = dx * fx + dz * fz, sd = dx * rx + dz * rz;
-    if (Math.abs(al) < 3.2 && Math.abs(sd) < 4.6) { const d = dx * dx + dz * dz; if (d < bd) { bd = d; best = o; } }
-  }
-  const side = best ? (Math.sign((best.x - k.x) * rx + (best.z - k.z) * rz) || 1) : (Math.random() < 0.5 ? -1 : 1);
-  k.tailT = 0.42; k.tailSide = side; k.tailCool = best ? 2 : 1;
-  if (k.hop === 0) { k.vh = 3.2; k.hop = 0.01; }                // petit bond pendant la rotation
-  if (k.isPlayer) camShake = Math.max(camShake, 0.18);
-  for (let n = 0; n < 7; n++) {                                  // bouffée de fumée de dérapage tout autour
-    const a = Math.random() * Math.PI * 2;
-    spawnSmoke(k.x + Math.cos(a) * 1.6, (k.groundY || 0) + 0.3, k.z + Math.sin(a) * 1.6, { color: 0xffffff, size: 0.5, size1: 1.5 + Math.random() * 0.6, life: 0.5 + Math.random() * 0.2,
-      vx: Math.sin(k.heading) * k.speed * 0.5 + Math.cos(a) * 5, vy: 1.2 + Math.random(), vz: Math.cos(k.heading) * k.speed * 0.5 + Math.sin(a) * 5, alpha: 0.85 });
-  }
-  if (k.isPlayer || (best && best.isPlayer)) SND.swish();
-  for (let n = 0; n < 12; n++) {                              // arc d'air autour du kart
-    const a = n / 11 * Math.PI, ox = -fx * Math.cos(a) * 2 + rx * side * Math.sin(a) * 2.4, oz = -fz * Math.cos(a) * 2 + rz * side * Math.sin(a) * 2.4;
-    spawnParticle(k.x + ox, (k.y || 0) + 0.7, k.z + oz, { size: 0.55, size1: 0.1, life: 0.22, g: 0, vx: fx * k.speed + ox * 3, vy: 0, vz: fz * k.speed + oz * 3, cols: WAKE_COLS[1] });
-  }
-  if (!best) return;
-  const o = best, J = 28;
-  o.kvx += rx * side * J; o.kvz += rz * side * J; o.speed *= 0.85;
-  o.bumpT = 0.7; o.bumpSide = -side; o.drifting = false; o.driftCharge = 0;
+  const [best, bs] = batTarget(k, 0);
+  const side = best ? bs : (Math.random() < 0.5 ? -1 : 1);
+  k.tailT = 0.5; k.tailSide = side; k.batDone = false; k.tailCool = best ? 1.6 : 0.9;
+  if (k.isPlayer || (best && best.isPlayer)) noise(0.2, { vol: 0.22, type: 'bandpass', f0: 500, f1: 3600, q: 1.3, attack: 0.03, d: 0.12 });   // fouetté de la batte
+}
+function batImpact(k) {
+  const [o] = batTarget(k, k.tailSide);
+  if (!o) return;
+  const side = k.tailSide, fx = Math.sin(k.heading), fz = Math.cos(k.heading), rx = -fz, rz = fx;
+  const J = 34;
+  o.kvx += rx * side * J + fx * 5; o.kvz += rz * side * J + fz * 5; o.speed *= 0.6;
+  o.vh = 9; o.hop = Math.max(o.hop, 0.01); o.flipT = 0.7; o.spinT = Math.max(o.spinT || 0, 0.6); o.dizzyT = 2.4;
+  o.bumpT = 0.8; o.bumpSide = -side; o.drifting = false; o.driftCharge = 0; o.boostT = 0;
   k.kvx -= rx * side * 4; k.kvz -= rz * side * 4;
-  o.tailHitT = 1.0; o.tailBy = k;
-  loseCoins(o, 2);
-  showPow((k.x + o.x) / 2, Math.max(k.y || 0, o.y || 0) + 1.6, (k.z + o.z) / 2);
-  hitStop = Math.max(hitStop, 0.06);
-  if (k.isPlayer || o.isPlayer) { SND.tailHit(); camShake = Math.max(camShake, 0.55); if (navigator.vibrate) navigator.vibrate(40); }
-  if (k.isPlayer) flash('PAF !');
+  o.tailHitT = 1.2; o.tailBy = k;
+  loseCoins(o, 3); kartBits(o, 4);
+  const homeRun = Math.random() < 0.3;
+  showPow((k.x + o.x) / 2, Math.max(k.y || 0, o.y || 0) + 2, (k.z + o.z) / 2, homeRun ? 'HOME RUN !' : 'BONK !', homeRun ? 1.3 : 1.1);
+  hitStop = Math.max(hitStop, 0.11);
+  if (k.isPlayer || o.isPlayer) {
+    SND.batHit(); camShake = Math.max(camShake, 0.85); MANGA.impactAt(o.x, (o.y || 0) + 1, o.z);
+    if (navigator.vibrate) navigator.vibrate(60);
+  }
+  if (k.isPlayer) flash(homeRun ? 'HOME RUN !' : 'BONK !');
+}
+// débris des gros chocs : une roue qui rebondit et s'enfuit, des tôles de la couleur du kart, des boulons
+const BITS = [];
+const BIT_GEO = { wheel: new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14).rotateZ(Math.PI / 2), bolt: new THREE.BoxGeometry(0.16, 0.16, 0.3), panel: new THREE.BoxGeometry(0.75, 0.08, 0.5) };
+const BIT_MAT = { wheel: new THREE.MeshLambertMaterial({ color: 0x1b1b1f }), bolt: new THREE.MeshLambertMaterial({ color: 0xb8bcc4 }) };
+function kartBits(o, n = 6) {
+  for (let i = 0; i < n; i++) {
+    const kind = i === 0 ? 'wheel' : i < 3 ? 'panel' : 'bolt';
+    let b = BITS.find((b) => b.life <= 0 && b.kind === kind);
+    if (!b) {
+      if (BITS.length > 60) continue;
+      const m = new THREE.Mesh(BIT_GEO[kind], kind === 'panel' ? new THREE.MeshLambertMaterial() : BIT_MAT[kind]);
+      scene.add(m); b = { m, kind, life: 0 }; BITS.push(b);
+    }
+    if (kind === 'panel') b.m.material.color.setHex(o.color);
+    const a = Math.random() * Math.PI * 2, v = 5 + Math.random() * 8;
+    Object.assign(b, { life: 2.6, floor: o.groundY ?? o.y ?? 0, vx: Math.cos(a) * v + (o.kvx || 0) * 0.3, vz: Math.sin(a) * v + (o.kvz || 0) * 0.3,
+      vy: 7 + Math.random() * 8, wx: (Math.random() - 0.5) * 22, wz: (Math.random() - 0.5) * 22 });
+    b.m.position.set(o.x, (o.y || 0) + 1, o.z); b.m.visible = true; b.m.scale.setScalar(1);
+  }
+}
+function updateBits(dt) {
+  for (const b of BITS) {
+    if (b.life <= 0) continue;
+    b.life -= dt; const m = b.m;
+    b.vy -= 22 * dt; m.position.x += b.vx * dt; m.position.y += b.vy * dt; m.position.z += b.vz * dt;
+    m.rotation.x += b.wx * dt; m.rotation.z += b.wz * dt;
+    const fl = b.floor + (b.kind === 'wheel' ? 0.42 : 0.08);
+    if (m.position.y < fl) { m.position.y = fl; b.vy = b.vy < -2 ? -b.vy * 0.45 : 0; b.vx *= 0.75; b.vz *= 0.75; b.wx *= 0.6; b.wz *= 0.6; }
+    if (b.life < 0.4) m.scale.setScalar(Math.max(0.01, b.life / 0.4));
+    if (b.life <= 0) m.visible = false;
+  }
 }
 // le kart éjecté touche la barrière
 function tailWallBonus(k) {
@@ -2418,13 +2460,18 @@ function wordTex(word, fill, stroke) {
       c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
     }
     c.closePath(); c.fillStyle = fill; c.fill(); c.lineWidth = 9; c.strokeStyle = stroke; c.stroke();
-    const size = word.length > 4 ? 50 : 64;
+    let size = 70; c.font = `bold ${size}px "Trebuchet MS", sans-serif`;
+    size = Math.min(70, Math.floor(size * 190 / c.measureText(word).width));     // le mot tient dans la bulle
     c.font = `bold ${size}px "Trebuchet MS", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.lineWidth = 10; c.strokeStyle = '#111'; c.strokeText(word, 128, 132); c.fillStyle = '#ffffff'; c.fillText(word, 128, 132);
   });
 }
-const WORDS = [wordTex('POW!', '#ffd61f', '#d0201a'), wordTex('BAM!', '#ff5a2a', '#7a1010'),
-  wordTex('BOOM!', '#44c8ff', '#1a3a9a'), wordTex('KAPOW!', '#ff4fb0', '#6a1050')];
+// onomatopées en français (15/12 : plus de punch, moins sage)
+const WORD_STYLE = [['#ffd61f', '#d0201a'], ['#ff5a2a', '#7a1010'], ['#44c8ff', '#1a3a9a'], ['#ff4fb0', '#6a1050'], ['#9bff3a', '#1f6a10']];
+const WORD_LIST = ['BOUM !', 'PAF !', 'BIM !', 'VLAN !', 'CRAC !', 'SBAM !', 'BAM !'];
+const wordCache = {};
+const wordOf = (w) => wordCache[w] || (wordCache[w] = wordTex(w, ...WORD_STYLE[Object.keys(wordCache).length % WORD_STYLE.length]));
+const WORDS = WORD_LIST.map(wordOf);
 const pows = [];
 for (let n = 0; n < 4; n++) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: WORDS[0], transparent: true, depthTest: false }));
@@ -2450,9 +2497,9 @@ const starTex = canvasTex(64, 64, (c) => {
 const starMat = new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false });
 let hitStop = 0, camShake = 0;   // arrêt sur image et tremblement de caméra
 let powI = 0;
-function showPow(x, y, z) {
-  const p = pows[powI++ % pows.length]; p.t = 0; p.sp.visible = true; p.sp.position.set(x, y, z);
-  p.sp.material.map = WORDS[Math.floor(Math.random() * WORDS.length)]; p.sp.material.rotation = (Math.random() - 0.5) * 0.5;
+function showPow(x, y, z, word = null, big = 1) {
+  const p = pows[powI++ % pows.length]; p.t = 0; p.sp.visible = true; p.sp.position.set(x, y, z); p.big = big;
+  p.sp.material.map = word ? wordOf(word) : WORDS[Math.floor(Math.random() * WORDS.length)]; p.sp.material.rotation = (Math.random() - 0.5) * 0.6;
   const r = rings[powI % rings.length]; r.t = 0; r.sp.visible = true; r.sp.position.set(x, y - 1, z);
   const stars = [C3(0xffffff), C3(0xfff3a0), C3(0xffc21a), C3(0xff6a1a)];
   for (let n = 0; n < 14; n++) {
@@ -2465,7 +2512,8 @@ function updatePows(dt) {
     if (p.t >= 1) continue;
     p.t += dt / 0.6;
     const pop = p.t < 0.15 ? p.t / 0.15 * 1.25 : p.t < 0.3 ? 1.25 - (p.t - 0.15) / 0.15 * 0.25 : 1;
-    p.sp.scale.set(5.5 * pop, 5.5 * pop, 1);
+    const sc = Math.min(7 * pop * (p.big || 1), p.sp.position.distanceTo(camera.position) * 0.42);   // jamais plein écran
+    p.sp.scale.set(sc, sc, 1);
     p.sp.material.opacity = p.t < 0.7 ? 1 : 1 - (p.t - 0.7) / 0.3;
     if (p.t >= 1) p.sp.visible = false;
   }
@@ -2549,11 +2597,12 @@ function updatePunches(dt) {
 // un kart touché de plein fouet (tir, gros choc) : pièces perdues, salto, étoiles
 function knockOut(o, fx, fz, withPlayer, coins = 3) {
   if (o.mega) return false;
-  loseCoins(o, coins); o.vh = 13; o.hop = Math.max(o.hop, 0.01); o.spinT = 1.4; o.speed *= 0.25;
+  loseCoins(o, coins); o.vh = 15; o.hop = Math.max(o.hop, 0.01); o.spinT = 1.4; o.speed *= 0.25;
   o.drifting = false; o.driftCharge = 0; o.boostT = 0; o.wantDrift = false;
-  o.kvx += fx * 16; o.kvz += fz * 16; o.flipT = 0.7; o.dizzyT = 2.2;
-  showPow(o.x, o.y + 2.5, o.z); hitStop = Math.max(hitStop, 0.09);
-  if (withPlayer) { camShake = 0.7; SND.crash(); }
+  o.kvx += fx * 22; o.kvz += fz * 22; o.flipT = 0.7; o.dizzyT = 2.6; o.sootT = 3;
+  kartBits(o, 7);
+  showPow(o.x, o.y + 2.5, o.z, null, 1.2); hitStop = Math.max(hitStop, 0.12);
+  if (withPlayer) { camShake = 0.9; SND.crash(); MANGA.impactAt(o.x, o.y + 1, o.z); if (navigator.vibrate) navigator.vibrate(60); }
   return true;
 }
 // le kart le plus proche devant, dans un cône étroit
@@ -3084,6 +3133,7 @@ function updateKart(k, inp, dt) {
       if (m > 0.5) k.heading = k.speed >= 0 ? Math.atan2(ux, uz) : Math.atan2(-ux, -uz);
       k.speed = Math.sign(k.speed) * m;
       if (Math.abs(into) > 12 && k.isPlayer) SND.wall(Math.abs(into));
+      if (Math.abs(into) > 22 && k.isPlayer) { showPow(k.x, (k.y || 0) + 2.2, k.z, Math.random() < 0.5 ? 'BIM !' : 'CRAC !', 0.8); camShake = Math.max(camShake, 0.6); }
       if (Math.abs(into) > 15) loseCoins(k, 1);
     }
     nearest(k);
@@ -3142,25 +3192,23 @@ function updateKart(k, inp, dt) {
   k.bumpT = Math.max(0, (k.bumpT || 0) - dt);
   const wob = k.bumpT > 0 ? Math.sin(k.bumpT * 38) * k.bumpT * 0.9 : 0;          // le kart tangue après un choc
   k.body.rotation.z = -k.steerVis * 0.07 * Math.min(1, sp / 20) + wob * (k.bumpSide || 1);
-  if (k.tailT > 0) {                                      // coup de queue : tour complet rapide (départ fouetté, fin amortie)
+  if (k.tailT > 0) {                                      // coup de batte : on arme derrière, balayage éclair sur le côté, accompagnement
     k.tailT -= dt;
-    const t = 1 - Math.max(0, k.tailT) / 0.42, e = 1 - Math.pow(1 - t, 3), ang = k.tailSide * e * Math.PI * 2;
-    k.body.rotation.y = ang; k.body.rotation.z += k.tailSide * Math.sin(t * Math.PI) * 0.25;
-    const sw = swooshFor(k); sw.visible = true;
-    sw.position.set(k.x, k.y + 0.75, k.z);
-    sw.rotation.z = k.heading + ang - Math.PI * 0.35 * (k.tailSide > 0 ? 1 : -1) + (k.tailSide > 0 ? 0 : Math.PI);
-    sw.scale.set(k.tailSide, 1, 1);
-    sw.material.opacity = Math.min(1, Math.sin(t * Math.PI) * 1.4);
-    if (k.hop < 0.6) {                                          // traces de pneus en cercle + fumée
-      for (const side of [-1, 1]) {
-        const a = k.heading + ang, wx = k.x - Math.sin(a) * 1.05 + Math.cos(a) * side * 0.95, wz = k.z - Math.cos(a) * 1.05 - Math.sin(a) * side * 0.95;
-        if (Math.abs(k.lat) <= CFG.roadHalf + CFG.curbW) addSkid(wx, k.groundY, wz, a + k.tailSide * Math.PI / 2, 0.5);
-        if (Math.random() < 0.5) spawnSmoke(wx, k.groundY + 0.3, wz, { color: 0xffffff, size: 0.45, size1: 1.6, life: 0.5, vx: vx * 0.4, vy: 1.2, vz: vz * 0.4, alpha: 0.7 });
-      }
+    const t = 1 - Math.max(0, k.tailT) / 0.5, sd = k.tailSide, bat = batFor(k);
+    let th, tilt;                                          // th : 0 = batte vers l'arrière, 0,5 = sur le côté, 1 = vers l'avant
+    if (t < 0.3) { const u = t / 0.3; th = lerp(0.3, 0.08, u); tilt = lerp(0.9, 0.5, u); }
+    else if (t < 0.5) { const u = (t - 0.3) / 0.2; th = lerp(0.08, 1.05, u * u); tilt = lerp(0.5, 1.5, Math.min(1, u * 1.6)); }
+    else { const u = (t - 0.5) / 0.5; th = 1.05 + 0.3 * (1 - Math.pow(1 - u, 2)); tilt = lerp(1.5, 1.0, u); }
+    bat.visible = k.tailT > 0;
+    bat.position.set(-sd * 0.4, 1.25, 0.1);
+    bat.rotation.set(tilt, -sd * Math.PI * (1 - th), 0);
+    if (t >= 0.42 && !k.batDone) { k.batDone = true; batImpact(k); }
+    if (t > 0.3 && t < 0.62) {                             // traînée blanche au bout de la batte
+      const tip = new THREE.Vector3(0, 1.8, 0); bat.localToWorld(tip);
+      for (let n = 0; n < 2; n++) spawnParticle(tip.x, tip.y, tip.z, { size: 0.6, size1: 0.1, life: 0.2, g: 0, vx: vx * 0.9, vy: 0, vz: vz * 0.9, cols: WAKE_COLS[1] });
     }
-    if (k.tailT <= 0) { k.body.rotation.y = 0; sw.visible = false; }
   }
-  // éjecté par un coup de queue : il glisse de côté en fumant
+  // éjecté par un coup de batte : il glisse de côté en fumant
   if (k.tailHitT > 0 && k.hop === 0 && Math.hypot(k.kvx, k.kvz) > 6) {
     for (const side of [-1, 1]) {
       const wx = k.x - fx * 1.05 + rx * side * 0.95, wz = k.z - fz * 1.05 + rz * side * 0.95;
@@ -3200,7 +3248,7 @@ function updateKart(k, inp, dt) {
       } else if (k.braking) {
         // freinage : traces de gomme et petites bouffées de fumée aux roues arrière
         if (onRoad) addSkid(wx, k.groundY, wz, k.heading, sp * 0.0185 + 0.15);
-        if (Math.random() < 0.35) spawnSmoke(wx, k.groundY + 0.3, wz, { color: onRoad ? 0xffffff : 0xc9ab78, size: 0.4, size1: 1.3,
+        if (Math.random() < (sp > 25 ? 0.8 : 0.35)) spawnSmoke(wx, k.groundY + 0.3, wz, { color: onRoad ? 0xffffff : 0xc9ab78, size: 0.4, size1: sp > 25 ? 2 : 1.3,
           life: 0.45, vx: -fx * 2 + (Math.random() - 0.5) * 2, vy: 1.2, vz: -fz * 2 + (Math.random() - 0.5) * 2, alpha: 0.6 });
       } else if (!onRoad && Math.random() < 0.1) {
         // hors piste : petits nuages de terre et d'herbe
@@ -3392,7 +3440,7 @@ addEventListener('pointerdown', (e) => {
 // ---------------------------------------------------------------- son (tout synthétisé)
 // bus : effets -> sfxBus (+ réverbération) ; moteur et musique -> duckG, baissé un instant aux gros chocs
 let actx = null, master = null, noiseBuf = null, eng = null, skid = null, wind = null, rumble = null, muted = false;
-let sfxBus = null, revSend = null, verb = null, duckG = null;
+let sfxBus = null, revSend = null, verb = null, duckG = null, crunchBus = null;
 function initAudio() {
   if (actx) return;
   actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -3410,6 +3458,10 @@ function initAudio() {
   verb.connect(vlp).connect(master);
   revSend = actx.createGain(); revSend.gain.value = 0.2; revSend.connect(verb);
   sfxBus = actx.createGain(); sfxBus.connect(master); sfxBus.connect(revSend);
+  // saturation pour les gros coups (BOUM, PAF) : le son « craque » au lieu de rester propre
+  const ws = actx.createWaveShaper(), cur = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) cur[i] = Math.tanh((i / 511.5 - 1) * 7);
+  ws.curve = cur; crunchBus = actx.createGain(); crunchBus.gain.value = 0.55; crunchBus.connect(ws).connect(sfxBus);
   duckG = actx.createGain(); duckG.connect(master);
   // moteur : ronronnement grave et rond (deux oscillateurs légèrement désaccordés + sous-octave),
   // fort filtré, hauteur qui suit la vitesse en continu, sans passages de rapports
@@ -3462,20 +3514,20 @@ function env(g, vol, dur, attack = 0.004, d = 0) {
   g.gain.exponentialRampToValueAtTime(0.0001, at(d + dur));
 }
 // son tonal : glissando de f0 à f1, éventuellement vibré
-function tone(f0, f1, dur, { type = 'sine', vol = 0.1, d = 0, attack = 0.004, vib = 0 } = {}) {
+function tone(f0, f1, dur, { type = 'sine', vol = 0.1, d = 0, attack = 0.004, vib = 0, out = null } = {}) {
   if (!actx || muted) return;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, at(d)); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at(d + dur));
   if (vib) { const l = actx.createOscillator(), lg = actx.createGain(); l.frequency.value = vib; lg.gain.value = f0 * 0.06; l.connect(lg).connect(o.frequency); l.start(at(d)); l.stop(at(d + dur + 0.05)); }
-  env(g, vol, dur, attack, d); o.connect(g).connect(sfxBus); o.start(at(d)); o.stop(at(d + dur + 0.05));
+  env(g, vol, dur, attack, d); o.connect(g).connect(out || sfxBus); o.start(at(d)); o.stop(at(d + dur + 0.05));
 }
 // souffle / choc : bruit filtré dont la fréquence glisse de f0 à f1
-function noise(dur, { vol = 0.1, type = 'bandpass', f0 = 1000, f1 = f0, q = 1, d = 0, attack = 0.003 } = {}) {
+function noise(dur, { vol = 0.1, type = 'bandpass', f0 = 1000, f1 = f0, q = 1, d = 0, attack = 0.003, out = null } = {}) {
   if (!actx || muted) return;
   const n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
   n.buffer = noiseBuf; n.playbackRate.value = 0.8 + Math.random() * 0.4;
   f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, at(d)); f.frequency.exponentialRampToValueAtTime(f1, at(d + dur));
-  env(g, vol, dur, attack, d); n.connect(f).connect(g).connect(sfxBus); n.start(at(d), Math.random() * 0.5); n.stop(at(d + dur + 0.05));
+  env(g, vol, dur, attack, d); n.connect(f).connect(g).connect(out || sfxBus); n.start(at(d), Math.random() * 0.5); n.stop(at(d + dur + 0.05));
 }
 // musique et moteur s'effacent un instant : le choc prend toute la place
 function duck(depth, dur) {
@@ -3495,6 +3547,19 @@ function debris(vol, d = 0, n = 6) {
 }
 // --- la bibliothèque des bruitages
 const SND = {
+  // gros coup qui claque : sous-grave qui tape dans le ventre + claque saturée (la base des BOUM / PAF / BIM)
+  smash(v = 1, d = 0) {
+    boom(0.7 * v, d, 150, 0.45); tone(72, 26, 0.9, { vol: 0.6 * v, d, attack: 0.002 });
+    noise(0.09, { vol: 0.9 * v, type: 'bandpass', f0: 2600, f1: 700, q: 0.7, d, out: crunchBus });
+    noise(0.4, { vol: 0.4 * v, type: 'lowpass', f0: 3200, f1: 150, d: d + 0.01, out: crunchBus });
+    duck(0.8, 0.6);
+  },
+  batHit() {                                   // « BONK » : craquement sec du bois + gros boum + tôle froissée
+    noise(0.035, { vol: 1, type: 'highpass', f0: 3200, f1: 2400, out: crunchBus });
+    tone(1080, 820, 0.1, { type: 'triangle', vol: 0.4, attack: 0.001 });
+    tone(540, 380, 0.14, { type: 'square', vol: 0.14, attack: 0.001, out: crunchBus });
+    SND.smash(1, 0.006); clang(0.08, 0.012, 340); debris(0.08, 0.05, 9);
+  },
   jump() { tone(300, 640, 0.11, { type: 'triangle', vol: 0.07 }); noise(0.08, { vol: 0.05, type: 'lowpass', f0: 900, f1: 300 }); },
   land() { noise(0.1, { vol: 0.12, type: 'lowpass', f0: 600, f1: 150 }); boom(0.22, 0, 110, 0.25); },
   bigLand(v) {                                 // grosse réception après un vol : boum sourd + suspension qui encaisse
@@ -3513,7 +3578,7 @@ const SND = {
     noise(0.07, { vol: 0.2 + 0.25 * v, type: 'highpass', f0: 2200, f1: 1000 });
     noise(0.2 + 0.15 * v, { vol: 0.16 + 0.22 * v, type: 'bandpass', f0: 1300, f1: 220, q: 1.1, d: 0.004 });
     clang(0.02 + 0.04 * v, 0.005, 300 + Math.random() * 120);
-    if (v > 0.45) debris(0.05 * v, 0, 5);
+    if (v > 0.45) { debris(0.05 * v, 0, 5); SND.smash(v * 0.8); }
     duck(0.25 + 0.35 * v, 0.3 + 0.4 * v);
   },
   bump() {                                     // petit coup de pare-chocs caoutchouc : « boïng »
@@ -3523,7 +3588,7 @@ const SND = {
     duck(0.2, 0.25);
   },
   kartHit(h) {                                 // gros choc entre karts : boum + caoutchouc + tôle + étincelles
-    boom(0.55 + 0.3 * h, 0, 125, 0.5);
+    SND.smash(0.55 + 0.4 * h);
     tone(300, 110, 0.22, { type: 'triangle', vol: 0.16 + 0.08 * h, attack: 0.002 });
     noise(0.06, { vol: 0.35, type: 'highpass', f0: 2600, f1: 1200 });
     noise(0.3, { vol: 0.22 + 0.15 * h, type: 'bandpass', f0: 1500, f1: 300, q: 1, d: 0.004 });
@@ -3533,7 +3598,7 @@ const SND = {
     duck(0.45 + 0.2 * h, 0.55);
   },
   crash() {                                    // gros impact : boum grave + fracas + tôle qui résonne + débris
-    boom(0.8, 0, 120, 0.7); boom(0.45, 0.01, 65, 0.9);
+    SND.smash(1.1); boom(0.45, 0.01, 65, 0.9);
     noise(0.08, { vol: 0.5, type: 'highpass', f0: 2000, f1: 900 });
     noise(0.55, { vol: 0.35, type: 'lowpass', f0: 4200, f1: 200, d: 0.005 });
     clang(0.07, 0.01, 320);
@@ -3562,11 +3627,12 @@ const SND = {
   coinLose() { for (let j = 0; j < 3; j++) tone(1700 - j * 350, 1500 - j * 350, 0.09, { type: 'triangle', vol: 0.06, d: j * 0.07 }); },
   stall() { for (let j = 0; j < 5; j++) { boom(0.3, j * 0.17 + Math.random() * 0.05, 85, 0.12); noise(0.08, { vol: 0.12, type: 'lowpass', f0: 700, f1: 200, d: j * 0.17 }); } tone(300, 90, 0.9, { type: 'triangle', vol: 0.05 }); },
   whoosh(v) { noise(0.4, { vol: 0.1 * v, type: 'bandpass', f0: 500, f1: 2200, q: 1.3, attack: 0.12 }); },
-  boost(big) {
-    const dur = big ? 0.7 : 0.45;
-    noise(dur, { vol: 0.18, type: 'bandpass', f0: 300, f1: 3200, q: 0.9, attack: 0.02 });
-    tone(180, big ? 520 : 400, dur * 0.8, { type: 'triangle', vol: 0.07, attack: 0.02 });
-    boom(0.25, 0, 90, 0.3);
+  boost(big) {                                 // turbo : explosion d'échappement saturée + souffle qui monte
+    const dur = big ? 0.8 : 0.5;
+    noise(dur, { vol: 0.26, type: 'bandpass', f0: 300, f1: 3600, q: 0.9, attack: 0.02 });
+    tone(150, big ? 620 : 460, dur * 0.8, { type: 'sawtooth', vol: 0.07, attack: 0.02, out: crunchBus });
+    boom(0.5, 0, 110, 0.35); noise(0.12, { vol: 0.5, type: 'lowpass', f0: 1800, f1: 200, out: crunchBus });
+    if (big) { tone(60, 30, 0.6, { vol: 0.4, attack: 0.002 }); duck(0.35, 0.4); }
   },
   megaCharge() { tone(200, 900, MEGA.charge, { type: 'triangle', vol: 0.07, attack: 0.03 }); noise(MEGA.charge, { vol: 0.06, type: 'bandpass', f0: 400, f1: 3000, q: 2 }); },
   megaLaunch() { boom(0.7, 0, 110, 0.6); noise(1.1, { vol: 0.22, type: 'bandpass', f0: 200, f1: 2600, q: 0.7, attack: 0.01 }); tone(150, 600, 0.9, { type: 'triangle', vol: 0.08 }); duck(0.4, 0.6); },
@@ -3575,70 +3641,75 @@ const SND = {
   bell(v) { tone(1320, 1310, 0.38, { type: 'triangle', vol: 0.07 * v, attack: 0.002 }); tone(2650, 2640, 0.2, { type: 'sine', vol: 0.025 * v, attack: 0.002 }); },
 };
 // ---------------------------------------------------------------- musique de fond (composition originale, synthé, sans chant)
-// 112 BPM avec un léger swing, 16 mesures en fa majeur : ambiance ensoleillée et détendue
+// 15/12 : refaite plus nerveuse (demande : « plus dynamique, elle tourne sur elle-même ») : 150 BPM, basse en croches,
+// grosse caisse à chaque temps, accords plaqués syncopés façon rock, lead carré. 16 mesures : A A B C (la mineur,
+// montée en mi majeur à la fin pour relancer la boucle), roulement de caisse claire avant chaque reprise.
 const MUS = (() => {
-  const CH = { F: [41, [65, 69, 72]], C: [36, [64, 67, 72]], Dm: [38, [62, 65, 69]], Bb: [34, [62, 65, 70]], Gm: [43, [62, 67, 70]] };
-  const bars = ['F', 'C', 'Dm', 'Bb', 'F', 'C', 'Bb', 'C', 'Dm', 'Bb', 'F', 'C', 'Gm', 'Bb', 'C', 'C'];
-  const A1 = [[0, 72, 2], [2, 77, 2], [4, 76, 2], [6, 77, 2], [8, 81, 4], [12, 79, 2], [14, 77, 2]];
-  const mel = [A1,
-    [[0, 76, 4], [4, 72, 2], [6, 74, 2], [8, 76, 6], [14, 79, 2]],
-    [[0, 77, 2], [2, 74, 2], [4, 69, 4], [8, 74, 2], [10, 77, 2], [12, 81, 4]],
-    [[0, 79, 4], [4, 77, 2], [6, 74, 2], [8, 70, 4], [12, 72, 4]],
-    A1,
-    [[0, 79, 2], [2, 76, 2], [4, 72, 2], [6, 76, 2], [8, 79, 4], [12, 84, 4]],
-    [[0, 82, 4], [4, 81, 2], [6, 79, 2], [8, 77, 2], [10, 74, 2], [12, 77, 4]],
-    [[0, 79, 6], [6, 76, 2], [8, 72, 8]],
-    [[0, 74, 2], [4, 74, 2], [6, 77, 2], [8, 81, 4], [12, 77, 4]],
-    [[0, 82, 2], [4, 82, 2], [6, 81, 2], [8, 77, 4], [12, 74, 4]],
-    [[0, 72, 2], [2, 77, 2], [4, 81, 2], [6, 84, 2], [8, 81, 4], [12, 77, 4]],
-    [[0, 79, 4], [4, 76, 4], [8, 72, 4], [12, 76, 4]],
-    [[0, 79, 2], [2, 82, 2], [4, 86, 4], [8, 82, 2], [10, 79, 2], [12, 74, 4]],
-    [[0, 77, 4], [4, 82, 4], [8, 81, 4], [12, 77, 4]],
-    [[0, 76, 2], [2, 79, 2], [4, 84, 6], [10, 82, 2], [12, 79, 4]],
-    [[0, 76, 8], [8, 79, 2], [10, 76, 2], [12, 72, 4]]];
+  // basse, accord plaqué (quinte + octave)
+  const CH = { Am: [45, [57, 64, 69]], F: [41, [53, 60, 65]], C: [48, [55, 60, 67]], G: [43, [55, 62, 67]], E: [40, [52, 59, 64]] };
+  const bars = ['Am', 'F', 'C', 'G', 'Am', 'F', 'C', 'G', 'F', 'G', 'Am', 'Am', 'F', 'G', 'E', 'E'];
+  const A = [
+    [[0, 69, 2], [2, 72, 2], [4, 76, 3], [7, 74, 1], [8, 72, 2], [10, 74, 2], [12, 76, 4]],
+    [[0, 77, 3], [3, 76, 1], [4, 74, 2], [6, 72, 2], [8, 69, 4], [12, 72, 2], [14, 74, 2]],
+    [[0, 76, 2], [2, 79, 2], [4, 84, 3], [7, 83, 1], [8, 81, 2], [10, 79, 2], [12, 76, 4]],
+    [[0, 74, 2], [2, 71, 2], [4, 74, 2], [6, 79, 2], [8, 83, 6], [14, 81, 2]]];
+  const A2 = [A[0], A[1], A[2], [[0, 79, 2], [2, 78, 1], [3, 79, 1], [4, 83, 2], [6, 86, 2], [8, 83, 4], [12, 79, 2], [14, 83, 2]]];
+  const B = [
+    [[0, 81, 2], [2, 81, 2], [4, 79, 2], [6, 77, 2], [8, 77, 2], [10, 76, 2], [12, 77, 4]],
+    [[0, 79, 2], [2, 79, 2], [4, 77, 2], [6, 76, 2], [8, 74, 4], [12, 71, 4]],
+    [[0, 72, 2], [2, 76, 2], [4, 81, 4], [8, 84, 2], [10, 83, 2], [12, 81, 4]],
+    [[0, 81, 6], [6, 79, 1], [7, 81, 1], [8, 84, 8]]];
+  const Cc = [
+    [[0, 77, 2], [2, 81, 2], [4, 84, 4], [8, 81, 2], [10, 77, 2], [12, 72, 4]],
+    [[0, 79, 2], [2, 83, 2], [4, 86, 4], [8, 83, 2], [10, 79, 2], [12, 74, 4]],
+    [[0, 80, 4], [4, 76, 2], [6, 80, 2], [8, 83, 4], [12, 80, 4]],
+    [[0, 76, 2], [2, 78, 2], [4, 80, 2], [6, 81, 2], [8, 83, 8]]];
+  const mel = [...A, ...A2, ...B, ...Cc];
+  const STAB = new Set([0, 3, 6, 10]);                  // accords plaqués syncopés
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   let bus = null, on = false, step = 0, next = 0, timer = 0, tempo = 1, enabled = true;
-  function note(m, t, dur, type, vol, cut = 0) {
+  function note(m, t, dur, type, vol, cut = 0, det = 0) {
     const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.value = hz(m);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
-    g.gain.setValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.type = type; o.frequency.value = hz(m); o.detune.value = det;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.setValueAtTime(vol, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     let out = o;
-    if (cut) { const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; o.connect(f); out = f; }
+    if (cut) { const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.Q.value = 1.2; o.connect(f); out = f; }
     out.connect(g).connect(bus); o.start(t); o.stop(t + dur + 0.02);
   }
-  function drum(kind, t) {
+  function drum(kind, t, v = 1) {
     if (kind === 'kick') {
       const o = actx.createOscillator(), g = actx.createGain();
-      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-      g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-      o.connect(g).connect(bus); o.start(t); o.stop(t + 0.22); return;
+      o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+      g.gain.setValueAtTime(0.42 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(g).connect(bus); o.start(t); o.stop(t + 0.24); return;
     }
     const n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
-    n.buffer = noiseBuf; const snare = kind === 'snare', len = snare ? 0.16 : kind === 'open' ? 0.12 : 0.04;
-    f.type = snare ? 'bandpass' : 'highpass'; f.frequency.value = snare ? 1800 : 7000; f.Q.value = snare ? 0.8 : 1;
-    g.gain.setValueAtTime(snare ? 0.11 : kind === 'open' ? 0.05 : 0.035, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    n.buffer = noiseBuf; const snare = kind === 'snare', crash = kind === 'crash', len = snare ? 0.17 : crash ? 1.1 : kind === 'open' ? 0.14 : 0.035;
+    f.type = snare ? 'bandpass' : 'highpass'; f.frequency.value = snare ? 1900 : crash ? 5000 : 7500; f.Q.value = snare ? 0.7 : 1;
+    g.gain.setValueAtTime((snare ? 0.17 : crash ? 0.07 : kind === 'open' ? 0.06 : 0.04) * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     n.connect(f).connect(g).connect(bus); n.start(t, Math.random() * 0.5); n.stop(t + len + 0.02);
+    if (snare) { const o = actx.createOscillator(), og = actx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+      og.gain.setValueAtTime(0.12 * v, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1); o.connect(og).connect(bus); o.start(t); o.stop(t + 0.12); }
   }
   function schedule() {
-    const sx = 60 / 112 / 4 / tempo;                     // durée d'une double croche
+    const sx = 60 / 150 / 4 / tempo;                     // durée d'une double croche
     while (next < actx.currentTime + 0.15) {
-      const bar = (step >> 4) % 16, st = step & 15, [root, tri] = CH[bars[bar]];
-      const t = next + (st % 4 === 2 ? sx * 0.18 : 0);    // swing : les contretemps arrivent un peu en retard
-      // basse ronde : temps 1 et 3, petite note de passage avant le temps 3
-      if (st === 0 || st === 8) note(root, t, sx * 3.5, 'triangle', 0.17);
-      if (st === 6) note(root + 7, t, sx * 1.6, 'triangle', 0.11);
-      if (st === 14) note(root + 12, t, sx * 1.6, 'triangle', 0.1);
-      // nappe d'accords douce sur chaque demi-mesure
-      if (st === 0 || st === 8) for (const m of tri) { note(m, t, sx * 7.5, 'triangle', 0.022); note(m - 12, t, sx * 7.5, 'sine', 0.018); }
-      // petites touches d'accord en contretemps, très discrètes
-      if (st === 6 || st === 14) for (const m of tri) note(m + 12, t, sx * 1.2, 'sine', 0.012);
-      // mélodie au son de flûte / marimba
-      for (const [s0, m, l] of mel[bar]) if (s0 === st) { note(m, t, sx * l * 0.95, 'triangle', 0.05); note(m + 12, t, sx * Math.min(l, 2) * 0.8, 'sine', 0.012); }
-      // batterie légère
-      if (st === 0 || st === 10) drum('kick', t);
-      if (st === 4 || st === 12) drum('snare', t);
-      if (st % 4 === 2) drum('hat', t);
+      const bar = (step >> 4) % 16, st = step & 15, [root, chord] = CH[bars[bar]], t = next;
+      const fill = bar % 4 === 3 && st >= 12 || bar === 15 && st >= 8;
+      // basse en croches, octave qui saute sur les contretemps
+      if (st % 2 === 0) note(root + (st % 4 === 2 ? 12 : 0), t, sx * 1.7, 'sawtooth', 0.11, 520 + (st % 4 === 2 ? 300 : 0));
+      // accords plaqués (scie filtrée, deux voix désaccordées = son épais)
+      if (STAB.has(st) && !(bar === 15 && st > 6)) for (const m of chord) { note(m, t, sx * 1.6, 'sawtooth', 0.026, 2300, -8); note(m, t, sx * 1.6, 'sawtooth', 0.026, 2300, 8); }
+      // lead carré + doublure à l'octave
+      for (const [s0, m, l] of mel[bar]) if (s0 === st) { note(m, t, sx * l * 0.92, 'square', 0.045, 3600); note(m + 12, t, sx * Math.min(l, 2) * 0.7, 'triangle', 0.018); }
+      // batterie : grosse caisse à chaque temps, caisse claire sur 2 et 4, charleston en doubles croches
+      if (st % 4 === 0) drum('kick', t);
+      if (st === 14 && bar % 2) drum('kick', t, 0.7);
+      if (fill) drum('snare', t, 0.45 + (st - 8) * 0.06);
+      else if (st === 4 || st === 12) drum('snare', t);
+      if (!fill) drum(st % 4 === 2 ? 'open' : 'hat', t, st % 2 ? 0.6 : 1);
+      if (st === 0 && bar % 4 === 0) drum('crash', t);
       next += sx; step++;
     }
   }
@@ -3768,7 +3839,56 @@ function showResults(rank) {
 
 // ---------------------------------------------------------------- caméra
 let camYaw = 0;
-const speedLines = document.getElementById('speedlines');
+// effets manga (15/12) : traits de vitesse qui convergent vers le centre, case d'impact (rayons noirs + image inversée), flash
+const MANGA = (() => {
+  const cv = document.getElementById('manga'), g = cv.getContext('2d');
+  let W = 1, H = 1;
+  const fit = () => { const r = Math.min(devicePixelRatio || 1, 1.5); W = cv.width = Math.round(innerWidth * r); H = cv.height = Math.round(innerHeight * r); };
+  fit(); addEventListener('resize', fit);
+  const lines = [];
+  let level = 0, tint = '255,255,255', impT = 0, impLen = 1, impX = 0.5, impY = 0.5, flashT = 0, flashCol = '255,255,255', invT = 0, inverted = false;
+  function spawn(big) {
+    lines.push({ a: Math.random() * Math.PI * 2, r: 0.7 + Math.random() * 0.45, len: (big ? 0.3 : 0.16) + Math.random() * 0.28,
+      w: (big ? 6 : 3) + Math.random() * (big ? 12 : 6), life: 0.14 + Math.random() * 0.1, t: 0, dark: Math.random() < 0.15 });
+  }
+  return {
+    set(l, col) { level = l; tint = col; },
+    burst(n = 40) { for (let i = 0; i < n; i++) spawn(true); },
+    impact(x = 0.5, y = 0.5, len = 0.16) { impT = impLen = len; impX = x; impY = y; invT = 0.07; },
+    impactAt(x, y, z) {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3) this.impact(); else this.impact((v.x + 1) / 2, (1 - v.y) / 2);
+    },
+    flash(col = '255,255,255', t = 0.15) { flashT = t; flashCol = col; },
+    draw(dt) {
+      g.clearRect(0, 0, W, H);
+      if (level > 0.02) for (let n = level * 110 * dt; n > 0; n -= 1) if (Math.random() < n) spawn(level > 0.8);
+      const cx = W * 0.5, cy = H * 0.56, R = Math.hypot(W, H) * 0.5;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const L = lines[i]; L.t += dt;
+        if (L.t >= L.life) { lines.splice(i, 1); continue; }
+        const k = L.t / L.life, ro = R * (L.r - k * 0.14), ri = ro - L.len * R, ca = Math.cos(L.a), sa = Math.sin(L.a), px = -sa * L.w / 2, py = ca * L.w / 2;
+        g.globalAlpha = Math.sin(k * Math.PI) * (L.dark ? 0.45 : 0.8);
+        g.fillStyle = L.dark ? 'rgb(25,25,35)' : `rgb(${tint})`;
+        g.beginPath(); g.moveTo(cx + ca * ro + px, cy + sa * ro + py); g.lineTo(cx + ca * ro - px, cy + sa * ro - py); g.lineTo(cx + ca * ri, cy + sa * ri); g.fill();
+      }
+      if (impT > 0) {                                         // case d'impact : rayons noirs qui pointent sur le choc
+        impT -= dt; const k = 1 - Math.max(0, impT) / impLen, ix = W * impX, iy = H * impY;
+        g.globalAlpha = 0.85 * (1 - k); g.fillStyle = '#0a0a10';
+        for (let n = 0; n < 44; n++) {
+          const a = n / 44 * Math.PI * 2 + (n * 37 % 11) * 0.01, w = 0.03 + (n * 7 % 5) * 0.008, rI = R * (0.3 + (n * 13 % 7) * 0.035 + k * 0.15);
+          g.beginPath(); g.moveTo(ix + Math.cos(a) * rI, iy + Math.sin(a) * rI);
+          g.lineTo(ix + Math.cos(a - w) * R * 2.2, iy + Math.sin(a - w) * R * 2.2); g.lineTo(ix + Math.cos(a + w) * R * 2.2, iy + Math.sin(a + w) * R * 2.2); g.fill();
+        }
+      }
+      invT -= dt;
+      if ((invT > 0) !== inverted) { inverted = invT > 0; renderer.domElement.style.filter = inverted ? 'invert(1) grayscale(0.6) contrast(1.8)' : ''; }
+      if (flashT > 0) { flashT -= dt; g.globalAlpha = Math.max(0, flashT) * 3.2; g.fillStyle = `rgb(${flashCol})`; g.fillRect(0, 0, W, H); }
+      g.globalAlpha = 1;
+    },
+  };
+})();
+let camFov = 65, fovKick = 0, camPull = 0, camDive = 0, camBoostWas = false;
 function updateCamera(dt, snap = false) {
   const k = player;
   camYaw = snap ? k.heading : camYaw + angDiff(k.heading, camYaw) * (1 - Math.pow(0.004, dt));
@@ -3781,11 +3901,16 @@ function updateCamera(dt, snap = false) {
   // à l'approche du ravin, la caméra monte un peu : on voit le vide et l'autre bord avant de sauter
   const gapLook = smooth(GAP.kick - 34, GAP.kick - 4, k.seg) * (1 - smooth(GAP.b + 4, GAP.b + 30, k.seg));
   const base = (k.roadY ?? k.groundY) + gapLook * 3.2;
-  const want = new THREE.Vector3(k.x - fx * 9, base + 4.2 + up, k.z - fz * 9);
+  // sensation de vitesse : au turbo la caméra décroche en arrière (le kart s'arrache) ; au gros freinage elle plonge vers l'avant
+  const sp = Math.abs(k.speed), boosting = (k.boostT > 0 || k.mega) && state !== 'countdown';
+  camPull = lerp(camPull, boosting ? 1 : 0, 1 - Math.pow(boosting ? 0.05 : 0.3, dt));
+  camDive = lerp(camDive, k.braking && sp > 14 ? 1 : 0, 1 - Math.pow(0.002, dt));
+  const dist = 9 + camPull * 2.0 - camDive * 1.3;
+  const want = new THREE.Vector3(k.x - fx * dist, base + 4.2 + up - camDive * 0.5, k.z - fz * dist);
   if (k.fallT > 0 && !snap) camera.lookAt(k.x, k.y + 0.6, k.z);      // chute dans le ravin : la caméra reste au bord et le regarde tomber
   else {
     if (snap || k.mega) camera.position.copy(want); else camera.position.lerp(want, 1 - Math.pow(0.0004, dt));
-    camera.lookAt(k.x + fx * 5, base + 1.6 + up, k.z + fz * 5);
+    camera.lookAt(k.x + fx * 5, base + 1.6 + up - camDive * 0.9, k.z + fz * 5);
   }
   if (CAMQ && camSpots[CAMQ]) { camera.position.copy(camSpots[CAMQ].from); camera.lookAt(camSpots[CAMQ].to); }
   if (aim) {   // lunette : vue depuis le nez du kart, dans la direction visée
@@ -3794,17 +3919,20 @@ function updateCamera(dt, snap = false) {
     camera.lookAt(cx + Math.sin(aim.yaw) * Math.cos(aim.pitch) * 10, cy + Math.sin(aim.pitch) * 10, cz + Math.cos(aim.yaw) * Math.cos(aim.pitch) * 10);
     camera.fov = 13;
   }
-  const fov = aim ? 13 : 65 + (k.mega ? 13 : k.boostT > 0 ? 7 : 0);
+  const fov = aim ? 13 : 65 + clamp((sp - 20) / 28, 0, 1) * 6 + (k.mega ? 13 : boosting ? 10 : 0) - camDive * 3;
+  if (boosting && !camBoostWas) { fovKick = 13; MANGA.burst(45); MANGA.flash('255,248,215', 0.12); camShake = Math.max(camShake, 0.3); }
+  camBoostWas = boosting;
+  fovKick *= Math.pow(0.015, dt);
   if (camShake > 0) {   // tremblement après un coup de gant
     camShake = Math.max(0, camShake - dt * 1.6);
     camera.position.x += (Math.random() - 0.5) * camShake * 1.4; camera.position.y += (Math.random() - 0.5) * camShake;
   }
-  if (k.boostT > 0) {   // petite vibration de la caméra
-    camera.position.x += (Math.random() - 0.5) * 0.12; camera.position.y += (Math.random() - 0.5) * 0.08;
-  }
-  speedLines.style.opacity = (k.boostT > 0 || k.mega) ? "1" : "0";
-  if (k.boostT > 0 || k.mega) speedLines.style.setProperty('--a', (Math.random() * 6).toFixed(2) + 'deg');
-  camera.fov = lerp(camera.fov, fov, 1 - Math.pow(0.01, dt));
+  const vib = boosting ? 0.16 : sp > 38 ? 0.05 : 0;          // vibration : forte au turbo, légère à pleine vitesse
+  if (vib) { camera.position.x += (Math.random() - 0.5) * vib; camera.position.y += (Math.random() - 0.5) * vib * 0.7; }
+  MANGA.set(state === 'countdown' ? 0 : boosting ? 1 : clamp((sp - 34) / 16, 0, 0.4),
+    k.boostKind === 'blue' && boosting ? '190,232,255' : boosting ? '255,238,190' : '255,255,255');
+  camFov = lerp(camFov, fov, 1 - Math.pow(aim ? 0.01 : 0.03, dt));
+  camera.fov = aim ? camFov : camFov + fovKick;
   camera.updateProjectionMatrix();
   // l'horizon du panorama reste à hauteur des yeux
   mountains.position.set(camera.position.x, camera.position.y + PANO_H * (PANO_HORIZON - 0.5), camera.position.z);
@@ -3827,7 +3955,7 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, player, keys, onPress, GAP, CANYON, BUMPS, nearest, scene, THREE, terrainH, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
+window.KART = { karts, player, keys, onPress, knockOut, MANGA, GAP, CANYON, BUMPS, nearest, scene, THREE, terrainH, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
   // avance rapide sans dessiner (seule la dernière image est affichée)
   step(n) { stepping = true; skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; stepping = false; last = Math.min(last, performance.now()); },
   freeze: false, snapCam() { camSnapReq = true; } };   // freeze : le jeu ne tourne plus qu'avec step() (captures image par image)
@@ -3838,6 +3966,7 @@ function tick(now) {
   const dt = clamp((now - last) / 1000, 0, 0.05); last = now;   // jamais négatif (horloge de test en avance)
   const inp = playerInput();
   if (paused) { $('center').textContent = 'PAUSE'; renderer.render(scene, camera); return; }
+  MANGA.draw(dt);
   if (hitStop > 0) { hitStop -= dt; if (!skipRender) renderer.render(scene, camera); return; }   // impact : tout se fige un instant
 
   if (state === 'countdown' && !assetsReady) {
@@ -3903,6 +4032,7 @@ function tick(now) {
             (Math.random() - 0.5) * 10 - nz * 6 * (Math.random() - 0.5), 3 + Math.random() * 5, (Math.random() - 0.5) * 10 + nx * 6 * (Math.random() - 0.5), 0.35);
         if ((A.isPlayer || B.isPlayer) && bumpCool <= 0) {
           if (hard > 0.45) SND.kartHit(hard); else SND.bump();
+          if (hard > 0.6) { showPow(cx, cy + 1.5, cz, null, 0.8); MANGA.burst(20); }
           camShake = Math.max(camShake, 0.15 + 0.45 * hard); bumpCool = 0.25;
           if (navigator.vibrate) navigator.vibrate(20 + hard * 40);
         }
@@ -3942,6 +4072,7 @@ function tick(now) {
 
   updateSparks(dt);
   updateSmoke(dt);
+  updateBits(dt);
   updateSkids(dt);
   updateWorld(dt);
   updateAnimals(dt);

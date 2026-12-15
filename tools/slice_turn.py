@@ -13,6 +13,8 @@ import numpy as np
 from PIL import Image
 
 src, name = sys.argv[1], sys.argv[2]
+# --mirror : les vues 5, 6, 7 (côté droit) sont les miroirs des vues 3, 2, 1 (15/12 : Flow inverse souvent la rangée du bas)
+MIRROR = '--mirror' in sys.argv
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 OUT = os.path.join(ROOT, 'assets', 'img', 'sprites')
 os.makedirs(OUT, exist_ok=True)
@@ -71,6 +73,9 @@ for (y0, y1) in rows:
 meta = {'frames': []}
 for n, (x0, y0, x1, y1) in enumerate(views):
     im = Image.fromarray(rgba[y0:y1, x0:x1], 'RGBA')
+    if MIRROR and n >= 5:
+        x0, y0, x1, y1 = views[8 - n]
+        im = Image.fromarray(rgba[y0:y1, x0:x1], 'RGBA').transpose(Image.FLIP_LEFT_RIGHT)
     im.save(os.path.join(OUT, f'{name}_{n}.png'), optimize=True)
     meta['frames'].append({'w': im.width, 'h': im.height})
 json.dump(meta, open(os.path.join(OUT, f'{name}.json'), 'w'), indent=1)

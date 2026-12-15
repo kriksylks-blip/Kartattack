@@ -185,6 +185,27 @@ JOBS.push(
   { id: 'spr_hen', ratio: '1:1', prompt: SPRITE('one cute cartoon brown hen with a red comb, walking, seen in profile.') },
   { id: 'spr_ducks', ratio: '16:9', prompt: SPRITE('a mother duck followed by four little yellow ducklings walking in a single line, all seen in profile, facing the same direction.') },
 );
+
+// ---------- concurrents (15/12) : faits comme le renard (vue de face sans référence, puis planche 8 angles, puis vues arrière).
+// Demande : moins sage que Mario Kart, des têtes de petits voyous rigolos. Couleur du kart = couleur du concurrent dans ROSTER.
+const RIVALS = {
+  bolt: 'a chubby little yellow robot with a round glass dome head showing two cheeky glowing pixel eyes and a crooked grin, a bent antenna with a red ball, '
+    + 'riveted metal body, driving a small rounded ORANGE go-kart with black lightning stickers, round headlights and four chunky black tyres',
+  kiki: 'a round fluffy white bunny with long floppy ears sticking out of a small dented red racing helmet, rosy cheeks, a mischievous smirk showing one tooth, '
+    + 'a band-aid on the cheek, driving a small rounded strawberry-PINK go-kart with a little rear spoiler, round headlights and four chunky black tyres',
+  rex: 'a tiny chubby green baby dragon with stubby wings, one small horn, a yellow bandana around the neck and a smug toothy grin with a little puff of smoke from the nostrils, '
+    + 'driving a small rounded leaf-GREEN go-kart with a big shiny chrome exhaust pipe, round headlights and four chunky black tyres',
+  nova: 'a chubby black and white tuxedo cat with a backwards racing cap, fingerless gloves, a scar over one eye and a cocky grin, '
+    + 'driving a small rounded PURPLE go-kart with yellow lightning stickers, round headlights and four chunky black tyres',
+  zip: 'a chubby little raccoon bandit with a black eye mask, a striped fluffy tail, a blue bandana and a sly grin, '
+    + 'driving a small rounded CYAN go-kart with white star stickers, round headlights and four chunky black tyres',
+};
+for (const [id, d] of Object.entries(RIVALS)) JOBS.push(
+  { id: `${id}_front`, ratio: '1:1', prompt: CHARV(`${d}. Cheeky troublemaker attitude. VIEW: the kart is coming straight TOWARD the viewer, `
+    + 'seen from the front and slightly from the left; we see the front bumper, both headlights and the short hood in the foreground. '
+    + 'The driver sits behind the hood and faces the viewer; the steering wheel is between the driver and the viewer, in front of the chest, '
+    + `its column going forward into the dashboard. Background: ${KEY} only.`) },
+);
 if (typeof module !== 'undefined') {
   const fs = require('fs'), path = require('path');
   if (require.main === module) {
