@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const [scenarioPath, outDir, query = ''] = process.argv.slice(2);
 const steps = JSON.parse(readFileSync(scenarioPath, 'utf8'));
-const PORT = 9333, URL = `http://localhost:8799/?${query}`;
+const PORT = 9333, URL = `http://localhost:8799/?${query || 'play=1'}`;
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', '--use-angle=metal', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--window-size=1280,720',
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'kart-'))}`, '--autoplay-policy=no-user-gesture-required', 'about:blank',
@@ -36,7 +36,7 @@ const evalJs = async (js) => { const r = await send('Runtime.evaluate', { expres
 await send('Runtime.enable'); await send('Page.enable');
 await send('Page.navigate', { url: URL });
 // attendre le départ de la course
-for (let n = 0; n < 240; n++) { if ((await evalJs('window.KART && KART.state')) === 'race') break; await sleep(0.5); }
+for (let n = 0; n < 240; n++) { if (['race', 'menu'].includes(await evalJs('window.KART && KART.state')) && (await evalJs('KART.state')) !== 'menu' || (query && !query.includes('play') && await evalJs('window.KART && KART.menu && document.getElementById("modeHint").textContent.includes("choisir")'))) break; await sleep(0.5); }
 console.log('état', await evalJs('KART.state'));
 for (const st of steps) {
   if (st.js) { const v = await evalJs(st.js); if (v !== undefined) console.log('js →', JSON.stringify(v).slice(0, 300)); }

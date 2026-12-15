@@ -1,0 +1,50 @@
+{
+ "fox":  {"voice": "jean", "lines": {
+   "pick": ["Attachez vos ceintures !"],
+   "hit": ["Aïe ! Ma queue !", "Ouille ouille ouille !", "Hé ! Mon foulard !"],
+   "mock": ["Ha ha ha ! Bien fait !", "Trop facile !", "Dans tes moustaches !"],
+   "pass": ["À plus dans le bus !", "Pardon, je passe !"],
+   "passed": ["Hé ! Reviens ici !", "C'est pas juste !"],
+   "fall": ["Aaaaaaaah !"], "boost": ["Wouhouuu !"],
+   "win": ["Le renard est le roi !"], "lose": ["Snif… J'étais pas prêt…"]}},
+ "bolt": {"voice": "marius", "lines": {
+   "pick": ["Bip boup. Mode destruction activé."],
+   "hit": ["Erreur ! Erreur !", "Aïe ! Mes boulons !", "Bzzzt ! Dommage critique !"],
+   "mock": ["Ha. Ha. Ha. Tu as perdu.", "Bip ! Victime numéro un !", "Mouahaha ! Ferraille !"],
+   "pass": ["Dépassement effectué. Bip.", "Au revoir, humain."],
+   "passed": ["Injustice détectée !", "Bip ? Revenez !"],
+   "fall": ["Je tombe ! Bzzzzz !"], "boost": ["Turbo ! Turbo ! Turbo !"],
+   "win": ["Victoire ! Mise à jour du sourire."], "lose": ["Tristesse… point… exe."]}},
+ "kiki": {"voice": "estelle", "lines": {
+   "pick": ["Kiki est dans la place !"],
+   "hit": ["Aïeuh !", "Mes oreilles !", "Mais euuuh !"],
+   "mock": ["Hi hi hi ! T'es tout nul !", "Bisous, la carotte !", "Ha ! Prends ça !"],
+   "pass": ["Coucou ! Byeee !", "Trop lent, l'escargot !"],
+   "passed": ["Hé, c'est ma place !", "Nooon, pas juste !"],
+   "fall": ["Au secouuuurs !"], "boost": ["Youpiii !"],
+   "win": ["Qui c'est la meilleure ? C'est Kiki !"], "lose": ["Ouin… je veux ma maman…"]}},
+ "rex":  {"voice": "javert", "lines": {
+   "pick": ["Rex va tout brûler !"],
+   "hit": ["Grrr ! Ça fait mal !", "Ouille ! Ma corne !", "Aïe aïe aïe !"],
+   "mock": ["Grouahaha ! Grillé !", "Tu sens le roussi !", "Ha ! Petit lézard !"],
+   "pass": ["Pousse-toi, j'ai faim !", "Fumée dans ta face !"],
+   "passed": ["Grrr ! Revenez !", "C'est de la triche !"],
+   "fall": ["Je sais pas voler ! Aaaah !"], "boost": ["Grouaaaar !"],
+   "win": ["Le roi des dragons, c'est moi !"], "lose": ["Snif… même pas mal…"]}},
+ "nova": {"voice": "fantine", "lines": {
+   "pick": ["Miaou. Faites place à la star."],
+   "hit": ["Mraou ! Mes poils !", "Pfff ! Aïe !", "Hé ! Pas le visage !"],
+   "mock": ["Ha ha ! Pauvre souris !", "Trop facile, minou !", "Kss kss ! Dégage !"],
+   "pass": ["Salut, les nuls !", "Admire la queue !"],
+   "passed": ["Hé ! Je vais te griffer !", "Mais n'importe quoi !"],
+   "fall": ["Aaah ! Pas dans l'eau !"], "boost": ["Miaouuuu !"],
+   "win": ["Évidemment. La classe."], "lose": ["J'ai neuf vies. Je reviendrai."]}},
+ "zip":  {"voice": "charles", "lines": {
+   "pick": ["Zip le bandit, pour vous servir !"],
+   "hit": ["Ouïe ! Mes rayures !", "Aïe ! Pas la queue !", "Nooon !"],
+   "mock": ["Hé hé hé ! Volé !", "Merci pour les pièces !", "Hi hi ! Trop naïf !"],
+   "pass": ["Je t'ai piqué ta place !", "Ni vu, ni connu !"],
+   "passed": ["Hé ! Au voleur !", "Rends-moi ça !"],
+   "fall": ["Mes pièces ! Aaaah !"], "boost": ["Yahouuu !"],
+   "win": ["Le casse du siècle !"], "lose": ["Bon… je reviendrai cette nuit."]}}
+}
