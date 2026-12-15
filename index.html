@@ -247,7 +247,8 @@ const CAMQ = new URLSearchParams(location.search).get('cam'), camSpots = {};
 function gameMat(m) {                      // matériaux du jeu : Lambert comme le reste du décor ; « Contour » = coque inversée
   if (!gameMats.has(m)) gameMats.set(m, m.name === 'Contour'
     ? new THREE.MeshBasicMaterial({ color: m.color })
-    : new THREE.MeshLambertMaterial({ color: m.color, side: m.side }));
+    : new THREE.MeshLambertMaterial({ color: m.color, side: m.side,
+      ...(m.name.startsWith('Lum') ? { emissive: m.emissive, emissiveIntensity: 0.85 } : {}) }));   // « Lum… » : fenêtres, lanternes éclairées
   return gameMats.get(m);
 }
 function withModel(name, place, fallback) {
@@ -713,7 +714,8 @@ function terrainH(x, z, t = trackInfo(x, z)) {
     h = lerp(RAIL.y - 0.35, h, smooth(6, 34, r.d));                    // couloir plat pour la voie ferrée
     for (const e of RAIL.ends) {                                       // une colline au bout de la voie : le train y entre
       const cx = e.x + RAIL.dx * e.sd * 38, cz = e.z + RAIL.dz * e.sd * 38, dd = Math.hypot(x - cx, z - cz);
-      h = Math.max(h, RAIL.y - 0.35 + 26 * Math.exp(-dd * dd / (2 * 15 * 15)) * smooth(32, 75, t.d));   // plus bas près de la piste
+      const bump = 26 * Math.exp(-dd * dd / (2 * 15 * 15)) * smooth(32, 75, t.d);                    // plus bas près de la piste
+      if (bump > 0.05) h = Math.max(h, RAIL.y - 0.35 + bump);         // (sinon la hauteur du rail ferait un plancher partout)
     }
   }
   return Math.min(h, canyonH(x, z));
@@ -1160,7 +1162,22 @@ if (RAIL) {
     g.rotation.y = yaw; g.visible = false; scene.add(g);
     return { g, len };
   };
-  TRAIN.cars = [mk(11, TRN.side, TRN.front, 0xb0302a), mk(12.5, TRN.wagon, null, 0x2e5b3a), mk(12.5, TRN.wagon, null, 0x2e5b3a), mk(12.5, TRN.wagon, null, 0x2e5b3a)];
+  // train de luxe d'époque modélisé dans Blender (tools/blender/train.py) : locomotive à vapeur, tender, trois voitures-salons ;
+  // les anciennes caisses texturées restent si un modèle ne se charge pas. Les matériaux sont découpés aux entrées des tunnels.
+  const clipped = new Map();
+  const clipMat = (m) => { if (!clipped.has(m)) { const c = m.clone(); c.clippingPlanes = clip; clipped.set(m, c); } return clipped.get(m); };
+  TRAIN.cars = [['train_loco', 12, TRN.side, TRN.front, 0xb0302a], ['train_tender', 7, TRN.side, null, 0x1d4a33],
+    ['train_coach', 14.4, TRN.wagon, null, 0x1b2a4e], ['train_coach', 14.4, TRN.wagon, null, 0x1b2a4e], ['train_coach', 14.4, TRN.wagon, null, 0x1b2a4e]]
+    .map(([model, len, side, front, color]) => {
+      const c = mk(len, side, front, color); c.wheels = [];
+      withModel(model, (make) => {
+        const m = make();
+        m.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(clipMat) : clipMat(o.material); if (/^Roue/.test(o.name)) c.wheels.push(o); });
+        c.g.clear(); c.g.add(m);
+      });
+      return c;
+    });
+  TRAIN.chimney = new THREE.Vector3(0, 4.6, 5.0); TRAIN.puffT = 0;   // sortie de la cheminée, dans le repère de la locomotive
   TRAIN.len = TRAIN.cars.reduce((s, c) => s + c.len + 0.8, 0);
   // pas d'arbres ni de décor sur la voie
   for (let a = -RAIL.Lm - 40; a < RAIL.Lp + 40; a += 12) { const p = at(a, 0, 0); taken.push([p.x, p.z, 9]); }
@@ -1219,6 +1236,16 @@ function updateWorld(dt) {
     c.g.position.set(RAIL.ox + RAIL.dx * ca, RAIL.y - 0.1, RAIL.oz + RAIL.dz * ca);
     c.g.rotation.y = Math.atan2(RAIL.dx, RAIL.dz) + (T2.dir < 0 ? Math.PI : 0);
     a -= T2.dir * (c.len + 0.8);
+    for (const w of c.wheels) w.rotation.x += T2.speed * dt / 0.85;   // roues motrices (rayon 0,85 m)
+  }
+  // panache de vapeur à la cheminée (seulement hors des tunnels)
+  if (T2.state === 'run' && (T2.puffT -= dt) <= 0) {
+    T2.puffT = 0.07;
+    const loco = T2.cars[0].g; loco.updateMatrixWorld();
+    const p = T2.chimney.clone().applyMatrix4(loco.matrixWorld), al = (p.x - RAIL.ox) * RAIL.dx + (p.z - RAIL.oz) * RAIL.dz;
+    if (al > -RAIL.Lm + 2 && al < RAIL.Lp - 2)
+      spawnSmoke(p.x, p.y, p.z, { color: Math.random() < 0.3 ? 0xd8d8dc : 0xf4f4f6, size: 0.9, size1: 3.4 + Math.random() * 1.5, life: 1.3,
+        vx: -RAIL.dx * T2.dir * T2.speed * 0.25 + (Math.random() - 0.5) * 1.5, vy: 3 + Math.random() * 1.5, vz: -RAIL.dz * T2.dir * T2.speed * 0.25 + (Math.random() - 0.5) * 1.5, alpha: 0.75 });
   }
   // collision : le train balaie tout sur son passage
   if (T2.state !== 'run') return;
@@ -3800,7 +3827,7 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, player, keys, onPress, GAP, CANYON, BUMPS, nearest, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
+window.KART = { karts, player, keys, onPress, GAP, CANYON, BUMPS, nearest, scene, THREE, terrainH, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
   // avance rapide sans dessiner (seule la dernière image est affichée)
   step(n) { stepping = true; skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; stepping = false; last = Math.min(last, performance.now()); },
   freeze: false, snapCam() { camSnapReq = true; } };   // freeze : le jeu ne tourne plus qu'avec step() (captures image par image)
