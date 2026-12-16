@@ -13,7 +13,7 @@ Six pilotes, dérapage avec turbo, objets, coups de batte, 3 tours. De 1 à 4 jo
 
 L'accueil propose la **course** (3 tours contre les pilotes de l'ordinateur, de 1 à 4 joueurs en écran partagé) et le **contre-la-montre** (seul sur la piste, record gardé dans le navigateur) ; on y règle aussi la méchanceté des ordinateurs. Ensuite chacun choisit son pilote.
 
-Pour jouer à plusieurs, chaque joueur rejoint l'écran de choix avec sa touche : clavier gauche `Espace` (il pilote avec Z Q S D, saute avec Espace, objet E, batte F), clavier droit `Entrée` (flèches, saut Maj droite, objet Entrée, batte Ctrl droit ou `:`), chaque manette `A`. Il se déplace sur les pilotes puis valide ; quand tout le monde a validé, on valide encore pour partir. Échap revient en arrière ; en course, Échap met en pause et Entrée ramène à l'accueil.
+Pour jouer à plusieurs, chaque joueur rejoint l'écran de choix avec sa touche : clavier gauche `Espace` (il pilote avec Z Q S D, saute avec Espace, objet E, batte F), clavier droit `Entrée` (flèches, saut Maj droite, objet Entrée, batte Ctrl droit ou `:`), chaque manette `A`. Il se déplace sur les pilotes puis valide ; quand tout le monde a validé, on valide encore pour partir. Échap revient en arrière ; en course, Échap met en pause et Entrée ramène à l'accueil. Sur téléphone, un toucher sur un mode puis un toucher sur un pilote lance la course (« ◀ Retour » en haut à gauche).
 
 `?play=1` dans l'adresse saute l'accueil (course en solo directe).
 
@@ -48,3 +48,4 @@ Textures de piste, panorama du ciel et pilotes en sprites 8 angles générés av
 - Voix des pilotes : chacun crie quand il prend un coup, se moque quand il en met un, nargue en doublant, pleurniche quand on le double, hurle en tombant dans le ravin, fanfaronne ou pleure à l'arrivée. Répliques écrites pour chaque caractère, générées avec Kyutai Pocket TTS (voix du catalogue) puis passées à une hauteur et un effet propres à chacun (`tools/vox/` : `lines.json`, `gen_vox.py`, fichiers dans `assets/audio/vox/`).
 
 - Moteur : boucle « racing car engine sound loops » de domasx2 (OpenGameArt, licence CC0), raccord de boucle retravaillé.
+- Chocs : vrais enregistrements du pack « Impact Sounds » de Kenney (www.kenney.nl, licence CC0), dans `assets/audio/sfx/` (tôle, métal, coups de poing, bois de la batte, verre, cloche) ; le grave qui tape reste synthétisé dessous.

@@ -34,11 +34,23 @@ ws.addEventListener('message', (ev) => {
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const evalJs = async (js) => { const r = await send('Runtime.evaluate', { expression: js, returnByValue: true, awaitPromise: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
 await send('Runtime.enable'); await send('Page.enable');
+// ?mobile=1 : téléphone simulé (écran tactile en paysage) ; étape { "tap": [x, y] } = toucher de l'écran
+if (query.includes('mobile')) {
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' });
+}
 await send('Page.navigate', { url: URL });
 // attendre le départ de la course
 for (let n = 0; n < 240; n++) { if (['race', 'menu'].includes(await evalJs('window.KART && KART.state')) && (await evalJs('KART.state')) !== 'menu' || (query && !query.includes('play') && await evalJs('window.KART && KART.menu && document.getElementById("modeHint").textContent.includes("choisir")'))) break; await sleep(0.5); }
 console.log('état', await evalJs('KART.state'));
 for (const st of steps) {
+  if (st.tap) {
+    const [x, y] = st.tap;
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await sleep(0.08);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
   if (st.js) { const v = await evalJs(st.js); if (v !== undefined) console.log('js →', JSON.stringify(v).slice(0, 300)); }
   if (st.wait) await sleep(st.wait);
   if (st.shot) {

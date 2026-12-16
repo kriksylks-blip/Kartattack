@@ -146,6 +146,26 @@
   #go { font: 900 26px "Arial Black", sans-serif; color: #ffd61f; text-shadow: 3px 3px 0 #b01a10; min-height: 34px; margin-top: 6px;
     animation: goP .6s ease-in-out infinite alternate; }
   @keyframes goP { to { transform: scale(1.08); } }
+  #mBack { display: none; position: fixed; left: 12px; top: 10px; padding: 8px 16px; border-radius: 14px; background: rgba(0,0,0,.55);
+    border: 3px solid #fff; font: bold 18px "Trebuchet MS", sans-serif; z-index: 2; }
+  /* téléphone : tout tient sur un écran couché, un toucher suffit */
+  body.touch #menu { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+  body.touch.sel #mBack { display: block; }
+  body.touch #modeHint, body.touch #pgSel .mhint, body.touch #slots { display: none; }
+  @media (max-height: 560px) {
+    .mtitle { margin: 2vh 0 1vh; font-size: min(9vw, 15vh); }
+    body.sel .mtitle { display: none; }
+    .mbtn { margin: 1.6vh auto; padding: 1.4vh 16px; font-size: min(26px, 6vh); width: min(560px, 70vw); }
+    .mbtn small { font-size: min(14px, 3.6vh); }
+    .mrow { margin: 2vh auto 4px; font-size: min(18px, 4.6vh); }
+    #pgSel h2 { margin: 2vh 0 2vh; font-size: min(26px, 7vh); }
+    #cards { grid-template-columns: repeat(6, min(150px, 15vw)); gap: 8px; }
+    .card { padding: 6px 4px 8px; border-width: 3px; }
+    .card img { height: 36vh; }
+    .card .nm { font-size: min(20px, 5.5vh); }
+    .card .ds { font-size: 11px; min-height: 0; }
+    #go { font-size: min(22px, 6vh); }
+  }
   /* ---- commandes tactiles (téléphone / tablette) ---- */
   body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
   #touch, #rotate { display: none; }
@@ -225,6 +245,7 @@
     <div class="mhint" id="modeHint"><kbd>↑</kbd> <kbd>↓</kbd> choisir — <kbd>Entrée</kbd> / <kbd>Espace</kbd> / manette <kbd>A</kbd> valider</div>
   </div>
   <div class="page" id="pgSel">
+    <div id="mBack">◀ Retour</div>
     <h2>Choisis ton pilote</h2>
     <div id="cards"></div>
     <div id="slots"></div>
@@ -1703,6 +1724,7 @@ function startCrossing() {
   const sp = ahead.length ? ahead[Math.floor(Math.random() * ahead.length)] : null;
   if (!sp) return false;
   const from = Math.random() < 0.5 ? -1 : 1, H = sp.herds[from], to = sp.herds[-from];
+  if (!H.list.length) return false;                          // troupeau déjà passé de l'autre côté
   const n = Math.min(H.list.length, H.list[0].kind === 'ducks' ? 1 : (Math.random() < 0.5 ? 2 : 3));
   const group = H.list.splice(0, n);
   group.forEach((a, m) => {
@@ -2167,6 +2189,9 @@ const COIN_MAX = 10, COINS = [];
 }
 const coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.13, 20).rotateX(Math.PI / 2);
 const coinMesh = new THREE.InstancedMesh(coinGeo, new THREE.MeshLambertMaterial({ color: 0xffc21a, emissive: 0x7a4c00 }), COINS.length);
+// 16/12 : pas d'élimination hors champ. La sphère englobante était calculée une fois, pièces encore toutes à l'origine :
+// elles disparaissaient dès que ce point sortait de l'écran (on pouvait quand même les ramasser).
+coinMesh.frustumCulled = false;
 scene.add(coinMesh);
 const _cd = new THREE.Object3D();
 let coinSpin = 0;
@@ -3007,11 +3032,13 @@ for (const f of Object.values(FLAMES)) {
 const flameGeo = new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0);   // la base du jet est à l'origine
 function makeExhaust(k, x, y, z) {
   const jet = new THREE.Group(); jet.position.set(x, y, z); jet.rotation.y = -Math.PI / 2;   // axe du jet = arrière du kart
-  const mat = () => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  // 16/12 : les matériaux naissent avec leur image (sans elle, les flammes s'affichaient en carrés blancs à l'accueil, puis en course)
+  const mat = () => new THREE.MeshBasicMaterial({ map: FLAMES.orange.sideTex[0].tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const v = new THREE.Mesh(flameGeo, mat()), h = new THREE.Mesh(flameGeo, mat());
   h.rotation.x = Math.PI / 2;                              // deux plans en croix : visibles de côté comme de dessus
   v.renderOrder = h.renderOrder = 3; jet.add(v, h);
-  const back = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  const back = new THREE.Sprite(new THREE.SpriteMaterial({ map: FLAMES.orange.backTex[0], transparent: true, depthWrite: false }));
+  jet.visible = back.visible = false;
   back.renderOrder = 4; back.position.set(x, y, z - 0.25);
   k.group.add(jet, back);
   return { jet, v, h, back };
@@ -3037,7 +3064,7 @@ function updateExhaustFlames() {
       const pick = (flameTick + n) >> 2 & 1;
       const st = pal.sideTex[pick], L = len * (0.82 + Math.random() * 0.36), H = L / st.aspect * 1.25;
       for (const m of [e.v, e.h]) { m.material.map = st.tex; m.material.needsUpdate = m.userData.tex !== st.tex; m.userData.tex = st.tex; m.scale.set(L, H, 1); }
-      e.back.material.map = pal.backTex[pick];
+      if (e.back.material.map !== pal.backTex[pick]) { e.back.material.map = pal.backTex[pick]; e.back.material.needsUpdate = true; }
       const b = (k.mega ? 3.4 : k.boostKind === 'blue' ? 1.8 : 2.3) * (0.8 + Math.random() * 0.4) * (0.35 + 0.65 * behind);
       e.back.scale.set(b, b, 1); e.back.material.rotation = Math.random() * 6.28;
       e.back.material.opacity = 0.35 + 0.65 * behind;
@@ -3583,6 +3610,7 @@ function initAudio() {
   const er = actx.createGain(); er.gain.value = 0; g.connect(er).connect(verb);   // écho du moteur dans le tunnel
   for (const o of [o1, o2, o3, lfo, wob]) o.start();
   eng = { o1, o2, o3, lfo, lp, g, er };
+  loadSamples();
   // vrai enregistrement de moteur (CC0, domasx2 / OpenGameArt) : remplace le synthé dès qu'il est chargé
   fetch('assets/audio/engine_loop.wav').then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => {
     const sm = actx.createBufferSource(); sm.buffer = buf; sm.loop = true;
@@ -3647,33 +3675,57 @@ function clang(vol, d = 0, base = 360) {
 function debris(vol, d = 0, n = 6) {
   for (let i = 0; i < n; i++) noise(0.025 + Math.random() * 0.04, { vol: vol * (0.5 + Math.random() * 0.5), type: 'bandpass', f0: 1800 + Math.random() * 3500, q: 4, d: d + 0.07 + Math.random() * 0.4 });
 }
+// vrais enregistrements de chocs (Kenney, « Impact Sounds », CC0) : tôle, métal, coups de poing, bois, verre.
+// Le grave synthétisé reste dessous (il donne le coup dans le ventre) ; tant qu'ils ne sont pas chargés, tout est synthétisé.
+const SMP = {}, SMP_LIST = ['metalH', 'metalM', 'plateH', 'plateM', 'punchH', 'punchM', 'woodH', 'softH', 'glassL', 'bellH'];
+function loadSamples() {
+  for (const nm of SMP_LIST) {
+    SMP[nm] = [];
+    for (let n = 0; n < 5; n++) fetch(`assets/audio/sfx/${nm}_${n}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => SMP[nm].push(buf)).catch(() => {});
+  }
+}
+function smp(nm, vol = 1, { d = 0, rate = 1, out = null } = {}) {
+  const l = SMP[nm]; if (!actx || muted || !l || !l.length) return false;
+  const src = actx.createBufferSource(), g = actx.createGain();
+  src.buffer = l[Math.random() * l.length | 0]; src.playbackRate.value = rate * (0.92 + Math.random() * 0.16);
+  g.gain.value = vol; src.connect(g).connect(out || sfxBus); src.start(at(d));
+  return true;
+}
+const hasSmp = () => !!(SMP.plateH && SMP.plateH.length && SMP.metalH.length && SMP.punchH.length);
 // --- la bibliothèque des bruitages
 const SND = {
   // gros coup qui claque : sous-grave qui tape dans le ventre + claque saturée (la base des BOUM / PAF / BIM)
   smash(v = 1, d = 0) {
     boom(0.7 * v, d, 150, 0.45); tone(72, 26, 0.9, { vol: 0.6 * v, d, attack: 0.002 });
-    noise(0.09, { vol: 0.9 * v, type: 'bandpass', f0: 2600, f1: 700, q: 0.7, d, out: crunchBus });
-    noise(0.4, { vol: 0.4 * v, type: 'lowpass', f0: 3200, f1: 150, d: d + 0.01, out: crunchBus });
+    if (hasSmp()) { smp('punchH', 0.75 * v, { d, rate: 0.85 }); smp('plateH', 0.6 * v, { d: d + 0.004 }); noise(0.05, { vol: 0.45 * v, type: 'bandpass', f0: 2600, f1: 900, q: 0.7, d, out: crunchBus }); }
+    else {
+      noise(0.09, { vol: 0.9 * v, type: 'bandpass', f0: 2600, f1: 700, q: 0.7, d, out: crunchBus });
+      noise(0.4, { vol: 0.4 * v, type: 'lowpass', f0: 3200, f1: 150, d: d + 0.01, out: crunchBus });
+    }
     duck(0.8, 0.6);
   },
   batHit() {                                   // « BONK » : craquement sec du bois + gros boum + tôle froissée
     noise(0.035, { vol: 1, type: 'highpass', f0: 3200, f1: 2400, out: crunchBus });
     tone(1080, 820, 0.1, { type: 'triangle', vol: 0.4, attack: 0.001 });
     tone(540, 380, 0.14, { type: 'square', vol: 0.14, attack: 0.001, out: crunchBus });
-    SND.smash(1, 0.006); clang(0.08, 0.012, 340); debris(0.08, 0.05, 9);
+    SND.smash(1, 0.006);
+    if (hasSmp()) { smp('woodH', 1); smp('woodH', 0.6, { rate: 0.7 }); smp('metalM', 0.3, { d: 0.012 }); smp('glassL', 0.25, { d: 0.09 }); }
+    else { clang(0.08, 0.012, 340); debris(0.08, 0.05, 9); }
     // « TOK » de batte en bois : deux résonances sèches (bois creux) juste avant le boum
     tone(1650, 1500, 0.06, { vol: 0.32, attack: 0.0005 }); tone(2480, 2300, 0.04, { vol: 0.16, attack: 0.0005 });
   },
   homeRun() {                                  // sifflet à coulisse qui monte (il s'envole) puis petite cloche
     tone(380, 1900, 0.75, { type: 'sine', vol: 0.11, d: 0.12, attack: 0.02, vib: 9 });
-    tone(1760, 1760, 0.5, { type: 'triangle', vol: 0.05, d: 0.95 }); tone(2637, 2637, 0.45, { type: 'triangle', vol: 0.03, d: 0.95 });
+    if (!smp('bellH', 0.35, { d: 0.95, rate: 1.3 })) { tone(1760, 1760, 0.5, { type: 'triangle', vol: 0.05, d: 0.95 }); tone(2637, 2637, 0.45, { type: 'triangle', vol: 0.03, d: 0.95 }); }
   },
   boing(v = 1) { tone(140, 420, 0.32, { type: 'sine', vol: 0.12 * v, vib: 22 }); },   // rebond de dessin animé
   jump() { tone(300, 640, 0.11, { type: 'triangle', vol: 0.07 }); noise(0.08, { vol: 0.05, type: 'lowpass', f0: 900, f1: 300 }); },
-  land() { noise(0.1, { vol: 0.12, type: 'lowpass', f0: 600, f1: 150 }); boom(0.22, 0, 110, 0.25); },
+  land() { if (!smp('softH', 0.35, { rate: 0.9 })) noise(0.1, { vol: 0.12, type: 'lowpass', f0: 600, f1: 150 }); boom(0.22, 0, 110, 0.25); },
   bigLand(v) {                                 // grosse réception après un vol : boum sourd + suspension qui encaisse
     const f = Math.min(1, v / 22);
-    boom(0.45 + 0.35 * f, 0, 95, 0.45); noise(0.18, { vol: 0.2 + 0.15 * f, type: 'lowpass', f0: 700, f1: 140 });
+    boom(0.45 + 0.35 * f, 0, 95, 0.45);
+    if (smp('softH', 0.55 + 0.35 * f, { rate: 0.8 })) smp('plateM', 0.25 * f, { d: 0.02, rate: 0.8 });
+    else noise(0.18, { vol: 0.2 + 0.15 * f, type: 'lowpass', f0: 700, f1: 140 });
     tone(170, 90, 0.2, { type: 'triangle', vol: 0.08, d: 0.03 }); duck(0.3 + 0.2 * f, 0.4);
   },
   splash() {                                   // chute dans le torrent : plouf, puis l'eau qui retombe
@@ -3687,34 +3739,45 @@ const SND = {
   wall(f) {
     const v = Math.min(1, f / 40);
     boom(0.35 + 0.4 * v, 0, 110, 0.35 + 0.25 * v);
-    noise(0.07, { vol: 0.2 + 0.25 * v, type: 'highpass', f0: 2200, f1: 1000 });
-    noise(0.2 + 0.15 * v, { vol: 0.16 + 0.22 * v, type: 'bandpass', f0: 1300, f1: 220, q: 1.1, d: 0.004 });
-    clang(0.02 + 0.04 * v, 0.005, 300 + Math.random() * 120);
-    if (v > 0.45) { debris(0.05 * v, 0, 5); SND.smash(v * 0.8); }
+    if (hasSmp()) {
+      smp(v > 0.5 ? 'plateH' : 'plateM', 0.35 + 0.5 * v); smp('metalM', 0.12 + 0.3 * v, { d: 0.005, rate: 0.85 });
+      if (v > 0.45) { smp('glassL', 0.3 * v, { d: 0.07 }); SND.smash(v * 0.8); }
+    } else {
+      noise(0.07, { vol: 0.2 + 0.25 * v, type: 'highpass', f0: 2200, f1: 1000 });
+      noise(0.2 + 0.15 * v, { vol: 0.16 + 0.22 * v, type: 'bandpass', f0: 1300, f1: 220, q: 1.1, d: 0.004 });
+      clang(0.02 + 0.04 * v, 0.005, 300 + Math.random() * 120);
+      if (v > 0.45) { debris(0.05 * v, 0, 5); SND.smash(v * 0.8); }
+    }
     duck(0.25 + 0.35 * v, 0.3 + 0.4 * v);
   },
   bump() {                                     // petit coup de pare-chocs caoutchouc : « boïng »
     boom(0.3, 0, 130, 0.22);
     tone(280, 130, 0.16, { type: 'triangle', vol: 0.13, attack: 0.002 });
-    noise(0.06, { vol: 0.14, type: 'bandpass', f0: 1600, f1: 600, q: 2 });
+    if (!smp('softH', 0.55)) noise(0.06, { vol: 0.14, type: 'bandpass', f0: 1600, f1: 600, q: 2 });
     duck(0.2, 0.25);
   },
   kartHit(h) {                                 // gros choc entre karts : boum + caoutchouc + tôle + étincelles
     SND.smash(0.55 + 0.4 * h);
     tone(300, 110, 0.22, { type: 'triangle', vol: 0.16 + 0.08 * h, attack: 0.002 });
-    noise(0.06, { vol: 0.35, type: 'highpass', f0: 2600, f1: 1200 });
-    noise(0.3, { vol: 0.22 + 0.15 * h, type: 'bandpass', f0: 1500, f1: 300, q: 1, d: 0.004 });
-    clang(0.05 + 0.03 * h, 0.005, 380 + Math.random() * 100);
+    if (hasSmp()) { smp('metalH', 0.5 + 0.35 * h, { d: 0.004 }); smp('plateM', 0.4, { d: 0.012, rate: 1.1 }); smp('glassL', 0.15, { d: 0.08 }); }
+    else {
+      noise(0.06, { vol: 0.35, type: 'highpass', f0: 2600, f1: 1200 });
+      noise(0.3, { vol: 0.22 + 0.15 * h, type: 'bandpass', f0: 1500, f1: 300, q: 1, d: 0.004 });
+      clang(0.05 + 0.03 * h, 0.005, 380 + Math.random() * 100);
+      debris(0.05, 0, 4);
+    }
     noise(0.25, { vol: 0.05, type: 'highpass', f0: 6000, f1: 4000, d: 0.03 });   // grésillement des étincelles
-    debris(0.05, 0, 4);
     duck(0.45 + 0.2 * h, 0.55);
   },
   crash() {                                    // gros impact : boum grave + fracas + tôle qui résonne + débris
     SND.smash(1.1); boom(0.45, 0.01, 65, 0.9);
-    noise(0.08, { vol: 0.5, type: 'highpass', f0: 2000, f1: 900 });
-    noise(0.55, { vol: 0.35, type: 'lowpass', f0: 4200, f1: 200, d: 0.005 });
-    clang(0.07, 0.01, 320);
-    debris(0.07, 0, 9);
+    if (hasSmp()) { smp('metalH', 0.85); smp('plateH', 0.7, { d: 0.02, rate: 0.85 }); smp('glassL', 0.4, { d: 0.1 }); smp('metalM', 0.3, { d: 0.22, rate: 1.2 }); smp('glassL', 0.2, { d: 0.3, rate: 1.3 }); }
+    else {
+      noise(0.08, { vol: 0.5, type: 'highpass', f0: 2000, f1: 900 });
+      noise(0.55, { vol: 0.35, type: 'lowpass', f0: 4200, f1: 200, d: 0.005 });
+      clang(0.07, 0.01, 320);
+      debris(0.07, 0, 9);
+    }
     duck(0.7, 0.8);
   },
   scope() { tone(900, 1400, 0.08, { type: 'square', vol: 0.04 }); tone(1400, 1400, 0.06, { type: 'square', vol: 0.03, d: 0.1 }); noise(0.12, { vol: 0.05, type: 'highpass', f0: 3000, d: 0.02 }); },
@@ -3725,15 +3788,15 @@ const SND = {
     for (const [f, d] of [[233, 0], [294, 0], [349, 0], [233, 0.55], [294, 0.55], [349, 0.55]]) tone(f, f * 0.98, 0.45, { type: 'sawtooth', vol: 0.09, d, vib: 4, out: crunchBus });
     tone(58, 50, 1.0, { vol: 0.45, attack: 0.01 }); noise(0.9, { vol: 0.2, type: 'lowpass', f0: 900, f1: 200, attack: 0.02 }); duck(0.7, 1.0);
   },
-  punch() { noise(0.18, { vol: 0.12, type: 'bandpass', f0: 350, f1: 2200, q: 1.5 }); tone(170, 340, 0.22, { type: 'triangle', vol: 0.08, vib: 22 }); },
+  punch() { smp('punchM', 0.8); noise(0.18, { vol: 0.12, type: 'bandpass', f0: 350, f1: 2200, q: 1.5 }); tone(170, 340, 0.22, { type: 'triangle', vol: 0.08, vib: 22 }); },
   spin() { noise(0.35, { vol: 0.2, type: 'bandpass', f0: 1500, f1: 350, q: 1 }); tone(1100, 260, 0.7, { vol: 0.07, vib: 9, d: 0.05 }); },
   slip() { noise(0.55, { vol: 0.13, type: 'bandpass', f0: 400, f1: 2600, q: 1.1, attack: 0.03 }); tone(330, 660, 0.35, { type: 'triangle', vol: 0.05, attack: 0.02 }); },
   swish() { noise(0.17, { vol: 0.16, type: 'bandpass', f0: 600, f1: 3400, q: 1.4, attack: 0.02 }); },
   tailHit() {                                  // gros « paf » : claque sèche + boum + rebond caoutchouc
-    noise(0.05, { vol: 0.55, type: 'highpass', f0: 3200, f1: 1500 });
     boom(0.65, 0, 140, 0.4);
     tone(440, 170, 0.2, { type: 'triangle', vol: 0.16, attack: 0.002 });
-    noise(0.22, { vol: 0.22, type: 'bandpass', f0: 1300, f1: 380, q: 1, d: 0.004 });
+    if (hasSmp()) { smp('punchH', 0.95); smp('plateM', 0.3, { d: 0.01 }); }
+    else { noise(0.05, { vol: 0.55, type: 'highpass', f0: 3200, f1: 1500 }); noise(0.22, { vol: 0.22, type: 'bandpass', f0: 1300, f1: 380, q: 1, d: 0.004 }); }
     duck(0.5, 0.45);
   },
   ramp() { tone(190, 480, 0.22, { type: 'triangle', vol: 0.07 }); noise(0.3, { vol: 0.1, type: 'bandpass', f0: 400, f1: 1800, q: 1 }); },
@@ -4195,11 +4258,17 @@ menuEl.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-i]'), d = e.target.closest('[data-d]');
   if (d) { race.diff = +d.dataset.d; drawMenu(); return; }
   if (menu.page === 'mode' && b) { menu.cur = +b.dataset.i; menuAct(menu.players[0]?.dev || 'kbL', 'ok'); return; }
+  if (menu.page === 'select' && e.target.closest('#mBack')) { menu.players.length = 0; menu.page = 'mode'; drawMenu(); return; }
   if (menu.page === 'select' && b && b.classList.contains('card')) {
     if (!menu.players.length) menu.players.push({ dev: 'kbL', cur: 0, locked: false });
     const p = menu.players[0];
-    if (menu.ready) { startRace(); return; }
+    if (menu.ready && !isTouch) { startRace(); return; }
     p.locked = false; p.cur = +b.dataset.i; menuAct(p.dev, 'ok');
+    // au doigt : le pilote touché part tout de suite (le temps d'entendre son cri)
+    if (isTouch && p.locked && !menuEl.dataset.going) {
+      menuEl.dataset.going = '1'; document.getElementById('go').textContent = 'C\'EST PARTI !';
+      setTimeout(() => { delete menuEl.dataset.going; if (state === 'menu' && menu.page === 'select' && menu.ready) startRace(); }, 900);
+    }
   }
 });
 // petit cri de joie du pilote choisi (les voix sont dans VOX)
@@ -4435,7 +4504,7 @@ function frame(now) {
   tick(now);
 }
 // accès de test : KART.step(n) fait avancer n images de 1/60 s
-window.KART = { karts, get player() { return player; }, views, keys, onPress, knockOut, MANGA, GAP, CANYON, BUMPS, nearest, scene, THREE, terrainH, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng }), get state() { return state; },
+window.KART = { karts, get player() { return player; }, views, keys, onPress, knockOut, MANGA, GAP, CANYON, BUMPS, nearest, scene, THREE, terrainH, ROCKFALL, startRockfall, dropCrate, get aim() { return aim; }, TUN, RAIL, VIL, TRAIN, P, YAW, ASPOTS, ANIMALS, CROSSERS, ANIMX, startCrossing, RAMPS, COINS, SND, initAudio, get countT() { return countT; }, get startPress() { return startPress; }, audio: () => ({ actx, master, duckG, eng, SMP }), get state() { return state; },
   // avance rapide sans dessiner (seule la dernière image est affichée)
   startRace, openMenu, menu, race, step(n) { stepping = true; skipRender = true; for (let s = 0; s < n; s++) { if (s === n - 1) skipRender = false; tick(last + 1000 / 60); } skipRender = false; stepping = false; last = Math.min(last, performance.now()); },
   freeze: false, snapCam() { snapCams(); } };   // freeze : le jeu ne tourne plus qu'avec step() (captures image par image)
