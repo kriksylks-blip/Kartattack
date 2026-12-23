@@ -7,9 +7,9 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [scenarioPath, outDir, query = ''] = process.argv.slice(2);
+const [scenarioPath, outDir, query = '', slot = '0', page0 = ''] = process.argv.slice(2);   // slot : décale les ports (essais en parallèle)
 const steps = JSON.parse(readFileSync(scenarioPath, 'utf8'));
-const PORT = 9333, URL = `http://localhost:8799/?${query || 'play=1'}`;
+const PORT = 9333 + +slot, URL = `http://localhost:${8799 + +slot}/${page0.split('/').pop()}?${query || 'play=1'}`;
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', '--use-angle=metal', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--window-size=1280,720',
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'kart-'))}`, '--autoplay-policy=no-user-gesture-required', 'about:blank',
@@ -42,7 +42,7 @@ if (query.includes('mobile')) {
 }
 await send('Page.navigate', { url: URL });
 // attendre le départ de la course
-for (let n = 0; n < 240; n++) { if (['race', 'menu'].includes(await evalJs('window.KART && KART.state')) && (await evalJs('KART.state')) !== 'menu' || (query && !query.includes('play') && await evalJs('window.KART && KART.menu && document.getElementById("modeHint").textContent.includes("choisir")'))) break; await sleep(0.5); }
+for (let n = 0; n < 240; n++) { if (n > 40 && !(await evalJs('!!window.KART'))) { console.log('la page ne démarre pas\n' + errors.join('\n')); ws.close(); chrome.kill(); process.exit(1); } if (['race', 'menu'].includes(await evalJs('window.KART && KART.state')) && (await evalJs('KART.state')) !== 'menu' || (query && !query.includes('play') && await evalJs('window.KART && KART.menu && document.getElementById("modeHint").textContent.includes("choisir")'))) break; await sleep(0.5); }
 console.log('état', await evalJs('KART.state'));
 for (const st of steps) {
   if (st.tap) {
@@ -51,7 +51,7 @@ for (const st of steps) {
     await sleep(0.08);
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
-  if (st.js) { const v = await evalJs(st.js); if (v !== undefined) console.log('js →', JSON.stringify(v).slice(0, 300)); }
+  if (st.js) { const v = await evalJs(st.js); if (v !== undefined) console.log('js →', JSON.stringify(v).slice(0, 2000)); }
   if (st.wait) await sleep(st.wait);
   if (st.shot) {
     const r = await send('Page.captureScreenshot', { format: 'png' });

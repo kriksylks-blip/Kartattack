@@ -39,9 +39,23 @@ Les pilotes : Roux le renard et cinq petits voyous, Bolt le robot, Kiki la lapin
 
 Les coups : la batte de baseball balaie le kart d'à côté (« BONK ! ») ; garde la touche pour la charger (elle tremble et rougeoie) : chargée à fond, c'est un « HOME RUN ! » au ralenti avec sifflet à coulisse, les objets envoient l'adversaire en salto, noirci de suie, en perdant une roue et des boulons. Les gros chocs déclenchent une case d'impact façon manga et des onomatopées (BOUM, PAF, BIM, VLAN, CRAC…). Au turbo, la caméra décroche, l'angle de vue s'ouvre et des traits de vitesse arrivent des bords de l'écran ; au gros freinage la caméra plonge vers l'avant.
 
-## Suite prévue
+## Course
 
-Textures de piste, panorama du ciel et pilotes en sprites 8 angles générés avec Google Flow.
+- Objets selon la place : devant, plutôt de quoi se défendre (flaque, gant, klaxon) ; derrière, de quoi remonter (turbo, méga-bond, lunette). En contre-la-montre, toujours un turbo.
+- Les ordinateurs suivent une ligne de course, dérapent pour gagner un mini-turbo, vont chercher boîtes et pièces, évitent flaques et rochers. La difficulté règle leur vitesse et la fréquence de leurs dérapages.
+- Temps au tour, meilleur tour, annonce du dernier tour, avertissement « mauvais sens ».
+- Contre-la-montre : la meilleure course est enregistrée dans le navigateur et rejouée en fantôme, avec l'écart affiché quatre fois par tour.
+- `H` affiche l'aide des commandes (elle apparaît aussi pendant la pause).
+
+## Image et performances
+
+- Trois niveaux de qualité : 2 (ordinateur), 1 (téléphone), 0 (sans ombres ni post-traitement). Le jeu baisse seul la résolution puis le niveau si l'appareil peine ; `?q=0`, `?q=1` ou `?q=2` force un niveau.
+- Arbres, buissons et rochers modélisés dans Blender (`tools/blender/nature.py` → `assets/models/nature.glb`), dessinés en instances, avec une version simplifiée au loin.
+- Le décor fixe est fusionné par matériau et par secteur au chargement (`bakeStatics`) ; un nouvel objet immobile s'ajoute avec `addStatic(objet)`.
+
+## Suite possible
+
+Course en ligne, nouveaux circuits.
 
 ## Sons
 
