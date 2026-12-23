@@ -45,6 +45,7 @@ await send('Page.navigate', { url: URL });
 for (let n = 0; n < 240; n++) { if (n > 40 && !(await evalJs('!!window.KART'))) { console.log('la page ne démarre pas\n' + errors.join('\n')); ws.close(); chrome.kill(); process.exit(1); } if (['race', 'menu'].includes(await evalJs('window.KART && KART.state')) && (await evalJs('KART.state')) !== 'menu' || (query && !query.includes('play') && await evalJs('window.KART && KART.menu && document.getElementById("modeHint").textContent.includes("choisir")'))) break; await sleep(0.5); }
 console.log('état', await evalJs('KART.state'));
 for (const st of steps) {
+  if (st.size) await send('Emulation.setDeviceMetricsOverride', { width: st.size[0], height: st.size[1], deviceScaleFactor: 2, mobile: true });   // rotation du téléphone
   if (st.tap) {
     const [x, y] = st.tap;
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });

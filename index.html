@@ -9,7 +9,8 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
     font-family: "Trebuchet MS", system-ui, sans-serif; user-select: none; }
-  #game { display: block; width: 100vw; height: 100vh; }
+  #game { display: block; position: fixed; left: 0; top: 0; }   /* taille en pixels posée par resize() : jamais 100vh, qui passe sous la barre du navigateur */
+  #probe { position: fixed; inset: 0; visibility: hidden; pointer-events: none; }
   .hud { position: fixed; color: #fff; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000;
     font-weight: bold; pointer-events: none; }
   /* 23/12 : habillage refait — pastilles sombres, chiffres lisibles, compteur rond avec la charge du dérapage */
@@ -200,7 +201,7 @@
   .tb.on { background: rgba(255,220,80,.55); }
   /* zone tactile invisible, bien plus haute que les boutons dessinés */
   #steer { position: fixed; left: 0; bottom: 0; width: calc(min(42vw, 320px) + env(safe-area-inset-left));
-    height: 78vh; touch-action: none; }
+    height: 78%; touch-action: none; }
   #steer .pad { position: absolute; left: calc(12px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom));
     width: 210px; height: 96px; display: flex; gap: 10px; pointer-events: none; }
   #steer .pad div { flex: 1; border-radius: 18px; border: 3px solid rgba(255,255,255,.85);
@@ -228,11 +229,13 @@
   body.touch #results { font-size: 16px; padding: 14px 22px; }
   #rotate { position: fixed; inset: 0; background: rgba(0,0,0,.85); color: #fff; z-index: 10;
     align-items: center; justify-content: center; text-align: center; font: bold 22px "Trebuchet MS", sans-serif; padding: 24px; }
+  @media (max-height: 372px) { body.touch #minimap { top: 6px; right: 128px; width: 92px; height: 92px; } }   /* écran très bas : à côté de la place, pas sous BATTE */
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="probe"></div>
 <div id="invs"></div>
 <div id="views"></div>
 <div class="hud" id="lap">TOUR 1/3</div>
@@ -460,11 +463,21 @@ const addStatic = (o) => { scene.add(o); statics.push(o); return o; };
 
 // rendu rétro (moitié de la résolution, touche P) : désactivé par défaut depuis le 30/11, il faisait grésiller le mouvement
 let retro = false;
+const probe = document.getElementById('probe'), SCR = { w: 1, h: 1 };
+function checkSize() {
+  if (probe.clientWidth === SCR.w && probe.clientHeight === SCR.h) return;
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  resize(); mangaFit();
+}
 const MAX_RATIO = matchMedia('(pointer: coarse)').matches ? 1.5 : 2;   // téléphone : un peu moins, pour garder la fluidité
+// 23/12 : taille réellement visible, mesurée sur un calque fixe et revérifiée à chaque image. À la rotation, un téléphone donne parfois
+// l'ancienne taille au moment de l'événement « resize » (image étirée et coupée) : on ne s'y fie plus.
 function resize() {
+  SCR.w = probe.clientWidth || window.innerWidth; SCR.h = probe.clientHeight || window.innerHeight;
+  renderer.domElement.style.width = SCR.w + 'px'; renderer.domElement.style.height = SCR.h + 'px';
   renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, MAX_RATIO) * GFX.scale);
-  renderer.setSize(innerWidth, innerHeight, false);
-  mainCam.aspect = innerWidth / innerHeight;
+  renderer.setSize(SCR.w, SCR.h, false);
+  mainCam.aspect = SCR.w / SCR.h;
   mainCam.updateProjectionMatrix();
   if (layoutHook) layoutHook();
 }
@@ -4518,14 +4531,14 @@ function makeView(i, k, dev) {
   viewsEl.appendChild(box);
   const inv = document.createElement('div'); inv.className = 'inv'; invsEl.appendChild(inv);
   const v = { i, k, dev, cam: i === 0 ? mainCam : new THREE.PerspectiveCamera(65, 1, 0.5, 4000), yaw: k.heading, fov: 65, kick: 0, pull: 0, dive: 0,
-    boostWas: false, snapReq: true, rect: { x: 0, y: 0, w: innerWidth, h: innerHeight }, hud, box, inv, roll: { t: 0, tick: 0, shown: null }, coins: -1, inp: NOINPUT };
+    boostWas: false, snapReq: true, rect: { x: 0, y: 0, w: SCR.w, h: SCR.h }, hud, box, inv, roll: { t: 0, tick: 0, shown: null }, coins: -1, inp: NOINPUT };
   v.manga = makeManga(v);
   k.view = v;
   if (i === 0 && isTouch && dev === 'kb') hud.item.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); initAudio(); onPress('KeyE'); });
   return v;
 }
 function layoutViews() {
-  const W = innerWidth, H = innerHeight, n = views.length;
+  const W = SCR.w, H = SCR.h, n = views.length;
   const R = n <= 1 ? [[0, 0, 1, 1]] : n === 2 ? [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]] : [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
   views.forEach((v, i) => {
     const [x, y, w, h] = R[i];
@@ -4540,7 +4553,7 @@ layoutHook = layoutViews;
 // rendu : chaque vue dans son rectangle ; les panneaux des pilotes sont tournés vers la caméra de chaque vue
 function renderViews(adv) {
   const list = views.length ? views : [null];
-  if (list.length === 3 && !skipRender) { renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.setClearColor(0x10183a); renderer.clear(); }
+  if (list.length === 3 && !skipRender) { renderer.setScissorTest(false); renderer.setViewport(0, 0, SCR.w, SCR.h); renderer.setClearColor(0x10183a); renderer.clear(); }
   renderer.setScissorTest(list.length > 1);
   list.forEach((v, i) => {
     camera = v ? v.cam : mainCam;
@@ -4549,7 +4562,7 @@ function renderViews(adv) {
     if (skipRender) return;
     camera.updateMatrixWorld();
     updateVeg(camera); updateGrass(camera, v && v.k); if (GFX.q > 0) aimSun(camera);
-    const r = v ? v.rect : { x: 0, y: 0, w: innerWidth, h: innerHeight }, y = innerHeight - r.y - r.h;
+    const r = v ? v.rect : { x: 0, y: 0, w: SCR.w, h: SCR.h }, y = SCR.h - r.y - r.h;
     if (GFX.q > 0) { POST.render(r, y, list.length, i); return; }
     renderer.setViewport(r.x, y, r.w, r.h); renderer.setScissor(r.x, y, r.w, r.h);
     renderer.render(scene, camera);
@@ -4616,7 +4629,7 @@ const POST = (() => {
       const u = fin.uniforms, v = list.length === 1 ? list[0] : null;
       u.t.value = rt.texture; u.g1.value = b1.texture; u.g2.value = c1.texture;
       u.boost.value = v ? clamp(v.pull + v.kick * 0.04, 0, 1.3) : 0;
-      renderer.setRenderTarget(null); renderer.setViewport(0, 0, innerWidth, innerHeight); quad.material = fin; renderer.render(sc, cam);
+      renderer.setRenderTarget(null); renderer.setViewport(0, 0, SCR.w, SCR.h); quad.material = fin; renderer.render(sc, cam);
     } };
 })();
 // l'appareil peine (moins de ~42 images/s pendant 2 s) : on baisse la résolution, puis le niveau de qualité
@@ -4883,7 +4896,7 @@ function menuTick(dt) {
   menuT += dt;
   const i = (N - 9) % N, c = P[i], a = menuT * 0.12 + 0.6;
   mainCam.position.set(c.x + Math.sin(a) * 20, c.y + 6 + Math.sin(menuT * 0.3) * 1.5, c.z + Math.cos(a) * 20);
-  mainCam.lookAt(c.x, c.y + 1.2, c.z); mainCam.fov = 50; mainCam.aspect = innerWidth / innerHeight; mainCam.updateProjectionMatrix();
+  mainCam.lookAt(c.x, c.y + 1.2, c.z); mainCam.fov = 50; mainCam.aspect = SCR.w / SCR.h; mainCam.updateProjectionMatrix();
 }
 // départ : les joueurs prennent leurs pilotes, les ordinateurs le reste ; en contre-la-montre on roule seul
 function startRace(cfg) {
@@ -4911,7 +4924,7 @@ function startRace(cfg) {
 // 16/12 : un jeu d'effets par vue (écran partagé) ; tout est dessiné dans un seul canvas, chaque vue dans son rectangle.
 const mangaCv = document.getElementById('manga'), mangaG = mangaCv.getContext('2d');
 let mangaW = 1, mangaH = 1, mangaR = 1;
-const mangaFit = () => { mangaR = Math.min(devicePixelRatio || 1, 1.5); mangaW = mangaCv.width = Math.round(innerWidth * mangaR); mangaH = mangaCv.height = Math.round(innerHeight * mangaR); };
+const mangaFit = () => { mangaR = Math.min(devicePixelRatio || 1, 1.5); mangaW = mangaCv.width = Math.round(SCR.w * mangaR); mangaH = mangaCv.height = Math.round(SCR.h * mangaR); };
 mangaFit(); addEventListener('resize', mangaFit);
 function makeManga(view) {
   const g = mangaG, lines = [];
@@ -5108,6 +5121,7 @@ function boot() {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
+  checkSize();
   if (state === 'race' && !paused) autoQuality(now - last);
   tick(now);
 }
